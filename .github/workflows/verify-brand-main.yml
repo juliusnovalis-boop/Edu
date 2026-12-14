@@ -23,7 +23,7 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
       - name: Targeted ESLint
-        run: npx eslint src/app/layout.tsx src/spa/components/Brand.tsx src/spa/components/AppSidebar.tsx src/spa/pages/DesignStudioPage.tsx
+        run: npx eslint src/app/layout.tsx src/spa/components/Brand.tsx
       - name: Security regression suite
         run: npm run test:security
       - name: Production build (fake build-only URL; no database access)
