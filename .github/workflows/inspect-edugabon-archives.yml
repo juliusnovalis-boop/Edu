@@ -1,0 +1,64 @@
+name: Inspect EduGabon source archives
+
+on:
+  push:
+    branches:
+      - work/edugabon-brand-kit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+      - name: Inspect ZIP manifests without extracting or exposing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import PurePosixPath
+          from zipfile import ZipFile
+          from pathlib import Path
+          archives = [
+              Path("extract-github-zip-file.zip"),
+              Path("EduGabon-brand-kit.zip"),
+          ]
+          out = []
+          for archive in archives:
+              if not archive.is_file():
+                  raise SystemExit(f"Archive missing: {archive.name}")
+              out.append(f"ARCHIVE: {archive.name} ({archive.stat().st_size} bytes)")
+              total = 0
+              with ZipFile(archive) as zf:
+                  infos = zf.infolist()
+                  out.append(f"ENTRIES: {len(infos)}")
+                  for info in infos:
+                      name = info.filename
+                      path = PurePosixPath(name)
+                      if path.is_absolute() or ".." in path.parts:
+                          raise SystemExit(f"Unsafe archive path rejected: {name}")
+                      if info.is_dir():
+                          out.append(f"DIR  {name}")
+                      else:
+                          total += info.file_size
+                          out.append(f"FILE {info.file_size:>10} {name}")
+                  out.append(f"EXPANDED_BYTES: {total}")
+                  env_files = [i.filename for i in infos if PurePosixPath(i.filename).name.startswith(".env")]
+                  out.append("ENV_PATHS (names only): " + (", ".join(env_files) if env_files else "none"))
+                  package_files = [i.filename for i in infos if PurePosixPath(i.filename).name in ("package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")]
+                  out.append("PACKAGE_PATHS: " + (", ".join(package_files) if package_files else "none"))
+              out.append("")
+          Path("archive-inventory.txt").write_text("\n".join(out), encoding="utf-8")
+          print("\n".join(out))
+          PY
+      - name: Upload inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: edugabon-archive-inventory
+          path: archive-inventory.txt
+          if-no-files-found: error
+          retention-days: 7
