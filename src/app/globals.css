@@ -1,0 +1,1064 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * ══════════════════════════════════════════════════════════════════
+ *  EDUSYNC PRO — Identité « REGISTRE »
+ *
+ *  Ancrage réel : le registre d'appel et le bulletin de notes d'un
+ *  établissement scolaire — papier crème réglé, encre noire, vert
+ *  tableau, cachet vermillon, filets d'un millimètre à la place des
+ *  ombres portées, chiffres tabulaires.
+ *
+ *  Règles du système :
+ *   1. Aucune carte flottante : des FEUILLES posées sur un bureau.
+ *   2. Aucune ombre décorative : un filet de 1px fait le séparage.
+ *   3. Le vermillon ne sert qu'au cachet, au focus et aux alertes.
+ *   4. Les chiffres sont tabulaires (colonnes alignées comme un registre).
+ * ══════════════════════════════════════════════════════════════════
+ */
+
+@theme inline {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 3px);
+  --radius-2xl: calc(var(--radius) + 6px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+
+  /* Teintes nommées de l'identité */
+  --color-stamp: var(--stamp);
+  --color-chalk: var(--chalk);
+  --color-kraft: var(--kraft);
+  --color-ink: var(--ink);
+
+  --shadow-card: 0 1px 0 oklch(0.2 0.02 80 / 0.04), 0 14px 30px -26px oklch(0.2 0.03 80 / 0.7);
+  --shadow-float: 0 2px 0 oklch(0.2 0.02 80 / 0.06), 0 24px 48px -32px oklch(0.2 0.03 80 / 0.85);
+}
+
+/* ---------- Mode clair : papier ---------- */
+:root {
+  --radius: 0.25rem;
+
+  --ink: #1c1a16;
+  --chalk: #1e3d34;
+  --kraft: #e7dfce;
+  --stamp: #c7402a;
+
+  --background: #f3eee4;
+  --foreground: #1c1a16;
+  --card: #fcfaf4;
+  --card-foreground: #1c1a16;
+  --popover: #fcfaf4;
+  --popover-foreground: #1c1a16;
+  --primary: #1e3d34;
+  --primary-foreground: #f4efe3;
+  --secondary: #e7dfce;
+  --secondary-foreground: #26241e;
+  --muted: #ece6d9;
+  --muted-foreground: #6c6559;
+  --accent: #e9e1ce;
+  --accent-foreground: #1e3d34;
+  --destructive: #b4341f;
+  --destructive-foreground: #fbf7ef;
+  --success: #3b6b4c;
+  --success-foreground: #f7f4ea;
+  --warning: #e0b03c;
+  --warning-foreground: #3a2e0b;
+  --info: #2a4b8d;
+  --info-foreground: #f5f1e6;
+  --border: #d8ceb9;
+  --input: #cec3ab;
+  --ring: #c7402a;
+  --chart-1: #c7402a;
+  --chart-2: #1e3d34;
+  --chart-3: #c99a2e;
+  --chart-4: #2a4b8d;
+  --chart-5: #8a7a5e;
+  --sidebar: #16302a;
+  --sidebar-foreground: #e8e0ce;
+  --sidebar-primary: #e2603f;
+  --sidebar-primary-foreground: #f5efe1;
+  --sidebar-accent: #24463c;
+  --sidebar-accent-foreground: #f7f2e6;
+  --sidebar-border: oklch(0.95 0.02 85 / 16%);
+}
+
+/* ---------- Mode sombre : tableau nocturne ---------- */
+.dark {
+  --ink: #ede6d6;
+  --chalk: #d8e0d3;
+  --kraft: #2a2b22;
+  --stamp: #e4644c;
+
+  --background: #171812;
+  --foreground: #ede6d6;
+  --card: #1f2019;
+  --card-foreground: #ede6d6;
+  --popover: #1f2019;
+  --popover-foreground: #ede6d6;
+  --primary: #dfe6d8;
+  --primary-foreground: #171812;
+  --secondary: #2a2b22;
+  --secondary-foreground: #ede6d6;
+  --muted: #26271f;
+  --muted-foreground: #9d9787;
+  --accent: #2d2e24;
+  --accent-foreground: #ede6d6;
+  --destructive: #e4644c;
+  --destructive-foreground: #171812;
+  --success: #6f9c7c;
+  --success-foreground: #13150f;
+  --warning: #e0b03c;
+  --warning-foreground: #171812;
+  --info: #7d9bd4;
+  --info-foreground: #13150f;
+  --border: oklch(0.92 0.02 85 / 16%);
+  --input: oklch(0.92 0.02 85 / 24%);
+  --ring: #e4644c;
+  --chart-1: #e4644c;
+  --chart-2: #8fb39b;
+  --chart-3: #d9b45c;
+  --chart-4: #8ea6dd;
+  --chart-5: #a89b7f;
+  --sidebar: #101a17;
+  --sidebar-foreground: #e8e0ce;
+  --sidebar-primary: #e2603f;
+  --sidebar-primary-foreground: #f5efe1;
+  --sidebar-accent: #1d3830;
+  --sidebar-accent-foreground: #f7f2e6;
+  --sidebar-border: oklch(0.95 0.02 85 / 14%);
+}
+
+/* ══════════════════════════════════════════════════════════════════
+ *  SIX THÈMES — six identités, une seule grammaire
+ *
+ *  Chaque thème redéfinit la totalité des jetons (aucune fuite de
+ *  couleur d'un thème à l'autre) plus les variables de marque :
+ *  champ photographié, encre posée dessus, filet d'accent, texture de
+ *  fond et voile de la barre latérale.
+ *  Basculer : document.documentElement.dataset.theme
+ * ══════════════════════════════════════════════════════════════════ */
+
+/* ─── 1 · REGISTRE — papier crème, encre, vert tableau, cachet vermillon ─── */
+:root,
+[data-theme="registre"] {
+  --paper-texture: url("/images/paper-texture.jpg");
+  --paper-blend: multiply;
+  --brand-field: linear-gradient(163deg, #24463c 0%, #1e3d34 46%, #142923 100%);
+  --on-brand: #f4efe3;
+  --on-brand-dim: #b9c9bc;
+  --brand-accent: #e8836a;
+  --brand-rule: #e2603f;
+  --brand-scrim: #0d1f1a;
+  --sidebar-wash: linear-gradient(rgba(22, 48, 42, 0.87), rgba(18, 38, 33, 0.92)),
+    url("/images/chalkboard.jpg");
+}
+
+/* ─── 2 · TABLEAU — ardoise nocturne, craie, jaune de craie ─── */
+[data-theme="tableau"] {
+  --ink: #e9e7dc;
+  --chalk: #0f1512;
+  --kraft: #1c241f;
+  --stamp: #e8c34a;
+  --background: #101512;
+  --foreground: #e9e7dc;
+  --card: #171d19;
+  --card-foreground: #e9e7dc;
+  --popover: #171d19;
+  --popover-foreground: #e9e7dc;
+  --primary: #e9e7dc;
+  --primary-foreground: #12150f;
+  --secondary: #1f2723;
+  --secondary-foreground: #e9e7dc;
+  --muted: #1c241f;
+  --muted-foreground: #9aa39a;
+  --accent: #232c27;
+  --accent-foreground: #e9e7dc;
+  --destructive: #e2603f;
+  --destructive-foreground: #12150f;
+  --success: #8fbf9b;
+  --success-foreground: #12150f;
+  --warning: #e8c34a;
+  --warning-foreground: #12150f;
+  --info: #8fb3d9;
+  --info-foreground: #12150f;
+  --border: #2b342e;
+  --input: #39433c;
+  --ring: #e8c34a;
+  --chart-1: #e8c34a;
+  --chart-2: #8fbf9b;
+  --chart-3: #d98b5f;
+  --chart-4: #8fb3d9;
+  --chart-5: #9aa39a;
+  --sidebar: #0b0f0d;
+  --sidebar-foreground: #dcd9cc;
+  --sidebar-primary: #e8c34a;
+  --sidebar-primary-foreground: #12150f;
+  --sidebar-accent: #1a221e;
+  --sidebar-accent-foreground: #f2efe4;
+  --sidebar-border: #2b342e;
+  --paper-texture: url("/images/chalkboard.jpg");
+  --paper-blend: soft-light;
+  --brand-field: linear-gradient(163deg, #1a221e 0%, #101512 52%, #0a0d0b 100%);
+  --on-brand: #f2efe4;
+  --on-brand-dim: #a8b0a6;
+  --brand-accent: #e8c34a;
+  --brand-rule: #e8c34a;
+  --brand-scrim: #0a0d0b;
+  --sidebar-wash: linear-gradient(rgba(11, 15, 13, 0.86), rgba(8, 11, 9, 0.93)),
+    url("/images/chalkboard.jpg");
+}
+
+/* ─── 3 · NUIT — encre de nuit, laiton doré, papier bleuté ─── */
+[data-theme="nuit"] {
+  --ink: #e9e4d6;
+  --chalk: #121a2a;
+  --kraft: #1d2839;
+  --stamp: #c9a227;
+  --background: #0e1420;
+  --foreground: #e9e4d6;
+  --card: #151d2c;
+  --card-foreground: #e9e4d6;
+  --popover: #151d2c;
+  --popover-foreground: #e9e4d6;
+  --primary: #c9a227;
+  --primary-foreground: #0e1420;
+  --secondary: #1d2839;
+  --secondary-foreground: #e9e4d6;
+  --muted: #1a2333;
+  --muted-foreground: #97a0b3;
+  --accent: #22304a;
+  --accent-foreground: #e9e4d6;
+  --destructive: #e2603f;
+  --destructive-foreground: #0e1420;
+  --success: #7fb08a;
+  --success-foreground: #0e1420;
+  --warning: #d9a441;
+  --warning-foreground: #0e1420;
+  --info: #7d9bd4;
+  --info-foreground: #0e1420;
+  --border: #26314a;
+  --input: #33405c;
+  --ring: #c9a227;
+  --chart-1: #c9a227;
+  --chart-2: #7fb08a;
+  --chart-3: #d97a5c;
+  --chart-4: #7d9bd4;
+  --chart-5: #8a93a6;
+  --sidebar: #0a0f19;
+  --sidebar-foreground: #e9e4d6;
+  --sidebar-primary: #c9a227;
+  --sidebar-primary-foreground: #0e1420;
+  --sidebar-accent: #162033;
+  --sidebar-accent-foreground: #f2ecdd;
+  --sidebar-border: #26314a;
+  --paper-texture: url("/images/paper-texture.jpg");
+  --paper-blend: overlay;
+  --brand-field: linear-gradient(163deg, #1b2740 0%, #131c2e 50%, #0b111c 100%);
+  --on-brand: #f2ecdd;
+  --on-brand-dim: #9aa6bd;
+  --brand-accent: #e0bd63;
+  --brand-rule: #c9a227;
+  --brand-scrim: #0b111c;
+  --sidebar-wash: linear-gradient(rgba(10, 15, 25, 0.88), rgba(8, 12, 20, 0.94)),
+    url("/images/paper-texture.jpg");
+}
+
+/* ─── 4 · KRAFT — sable chaud, noix de terre, vert olive ─── */
+[data-theme="kraft"] {
+  --ink: #33261b;
+  --chalk: #7a4a24;
+  --kraft: #e8d6b8;
+  --stamp: #2f6f5e;
+  --background: #f2e7d5;
+  --foreground: #33261b;
+  --card: #fdf8ee;
+  --card-foreground: #33261b;
+  --popover: #fdf8ee;
+  --popover-foreground: #33261b;
+  --primary: #7a4a24;
+  --primary-foreground: #fdf8ee;
+  --secondary: #ecdcbe;
+  --secondary-foreground: #3d2e20;
+  --muted: #efe3cd;
+  --muted-foreground: #7d6b54;
+  --accent: #e9dabb;
+  --accent-foreground: #5c3d1f;
+  --destructive: #a8341f;
+  --destructive-foreground: #fdf8ee;
+  --success: #4f7a3f;
+  --success-foreground: #fdf8ee;
+  --warning: #c98a17;
+  --warning-foreground: #33261b;
+  --info: #2f6f5e;
+  --info-foreground: #fdf8ee;
+  --border: #ddc9a8;
+  --input: #d3bc97;
+  --ring: #2f6f5e;
+  --chart-1: #2f6f5e;
+  --chart-2: #7a4a24;
+  --chart-3: #c98a17;
+  --chart-4: #a8341f;
+  --chart-5: #8a7a5e;
+  --sidebar: #3b2a1b;
+  --sidebar-foreground: #f0e4d0;
+  --sidebar-primary: #e0a83c;
+  --sidebar-primary-foreground: #2b1d10;
+  --sidebar-accent: #4d3826;
+  --sidebar-accent-foreground: #fdf6e9;
+  --sidebar-border: #5a452f;
+  --paper-texture: url("/images/paper-texture.jpg");
+  --paper-blend: multiply;
+  --brand-field: linear-gradient(163deg, #8a5a2e 0%, #7a4a24 46%, #5b3517 100%);
+  --on-brand: #fdf6e9;
+  --on-brand-dim: #e6d3b6;
+  --brand-accent: #f0c76a;
+  --brand-rule: #e0a83c;
+  --brand-scrim: #4a2c14;
+  --sidebar-wash: linear-gradient(rgba(59, 42, 27, 0.88), rgba(45, 31, 19, 0.93)),
+    url("/images/paper-texture.jpg");
+}
+
+/* ─── 5 · MINISTÈRE — bleu administratif, blanc cassé, sceau rouge ─── */
+[data-theme="bleu"] {
+  --ink: #101828;
+  --chalk: #1b3f8f;
+  --kraft: #dde3ee;
+  --stamp: #c1121f;
+  --background: #eef1f6;
+  --foreground: #101828;
+  --card: #ffffff;
+  --card-foreground: #101828;
+  --popover: #ffffff;
+  --popover-foreground: #101828;
+  --primary: #1b3f8f;
+  --primary-foreground: #ffffff;
+  --secondary: #dfe5f0;
+  --secondary-foreground: #1b2a4a;
+  --muted: #e6eaf2;
+  --muted-foreground: #5c6678;
+  --accent: #e2e8f3;
+  --accent-foreground: #1b3f8f;
+  --destructive: #c1121f;
+  --destructive-foreground: #ffffff;
+  --success: #2f7d5a;
+  --success-foreground: #ffffff;
+  --warning: #c98a17;
+  --warning-foreground: #101828;
+  --info: #1b3f8f;
+  --info-foreground: #ffffff;
+  --border: #ccd4e2;
+  --input: #b9c4d6;
+  --ring: #c1121f;
+  --chart-1: #c1121f;
+  --chart-2: #1b3f8f;
+  --chart-3: #2f7d5a;
+  --chart-4: #5c7fb8;
+  --chart-5: #8a94a6;
+  --sidebar: #0f2557;
+  --sidebar-foreground: #e6ebf6;
+  --sidebar-primary: #e8b93a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1b3a75;
+  --sidebar-accent-foreground: #f2f5fb;
+  --sidebar-border: #2b4a86;
+  --paper-texture: url("/images/paper-texture.jpg");
+  --paper-blend: multiply;
+  --brand-field: linear-gradient(163deg, #1e4aa3 0%, #1b3f8f 46%, #122c68 100%);
+  --on-brand: #f4f7fd;
+  --on-brand-dim: #b9c8e6;
+  --brand-accent: #f0c76a;
+  --brand-rule: #e8b93a;
+  --brand-scrim: #122c68;
+  --sidebar-wash: linear-gradient(rgba(15, 37, 87, 0.88), rgba(12, 30, 72, 0.93)),
+    url("/images/paper-texture.jpg");
+}
+
+/* ─── 6 · SANGUINE — papier rosé, encre rouge, or en filets ─── */
+[data-theme="sanguine"] {
+  --ink: #2b1a17;
+  --chalk: #8c1d18;
+  --kraft: #f0d9d0;
+  --stamp: #b02a1f;
+  --background: #f9efe9;
+  --foreground: #2b1a17;
+  --card: #fffaf6;
+  --card-foreground: #2b1a17;
+  --popover: #fffaf6;
+  --popover-foreground: #2b1a17;
+  --primary: #8c1d18;
+  --primary-foreground: #fff8f4;
+  --secondary: #f4ded4;
+  --secondary-foreground: #3d221d;
+  --muted: #f6e6de;
+  --muted-foreground: #8a6a61;
+  --accent: #f2ddd3;
+  --accent-foreground: #8c1d18;
+  --destructive: #b02a1f;
+  --destructive-foreground: #fff8f4;
+  --success: #4f7a53;
+  --success-foreground: #fff8f4;
+  --warning: #c98a17;
+  --warning-foreground: #2b1a17;
+  --info: #2a4b8d;
+  --info-foreground: #fff8f4;
+  --border: #e8d0c5;
+  --input: #dcc0b3;
+  --ring: #b02a1f;
+  --chart-1: #b02a1f;
+  --chart-2: #8c1d18;
+  --chart-3: #c98a17;
+  --chart-4: #2a4b8d;
+  --chart-5: #a8806f;
+  --sidebar: #4a1512;
+  --sidebar-foreground: #f6e3db;
+  --sidebar-primary: #f0c76a;
+  --sidebar-primary-foreground: #fdf3ee;
+  --sidebar-accent: #5e221d;
+  --sidebar-accent-foreground: #fdf3ee;
+  --sidebar-border: #6b2b25;
+  --paper-texture: url("/images/paper-texture.jpg");
+  --paper-blend: multiply;
+  --brand-field: linear-gradient(163deg, #a3322a 0%, #8c1d18 46%, #5f130f 100%);
+  --on-brand: #fdf3ee;
+  --on-brand-dim: #e8c3b8;
+  --brand-accent: #f0c76a;
+  --brand-rule: #f0c76a;
+  --brand-scrim: #5f130f;
+  --sidebar-wash: linear-gradient(rgba(74, 21, 18, 0.88), rgba(58, 15, 13, 0.93)),
+    url("/images/paper-texture.jpg");
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--background);
+    background-image: var(--paper-texture, none);
+    background-size: cover;
+    background-position: center;
+    background-attachment: fixed;
+    background-blend-mode: var(--paper-blend, multiply);
+    color: var(--foreground);
+    font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-fraunces), Georgia, "Times New Roman", serif;
+    letter-spacing: -0.015em;
+    font-weight: 600;
+    font-variation-settings: "opsz" 40;
+  }
+
+  /* Chiffres de registre : colonnes alignées */
+  table,
+  input,
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--stamp);
+    color: #fbf7ef;
+  }
+}
+
+/* ---------- Utilitaires de design ---------- */
+
+/** Feuille posée sur le bureau (ex-« carte ») */
+@utility surface-card {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+/** Champ de tableau vert (marque de l'identité) */
+@utility gradient-primary {
+  background-image: var(--brand-field);
+}
+
+/** Sur-titre administratif : petites capitales espacées */
+@utility eyebrow {
+  font-family: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/** Filet de registre : la ligne qui sépare deux colonnes */
+@utility rule-t {
+  border-top: 1px solid var(--color-border);
+}
+@utility rule-b {
+  border-bottom: 1px solid var(--color-border);
+}
+
+/** Papier réglé (lignes de cahier) */
+@utility ledger-lines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    color-mix(in srgb, var(--color-border) 55%, transparent) 31px,
+    color-mix(in srgb, var(--color-border) 55%, transparent) 32px
+  );
+}
+
+/** Cachet de l'établissement */
+@utility cachet {
+  color: var(--stamp);
+  border: 2.5px solid currentColor;
+  border-radius: 9999px;
+  mix-blend-mode: multiply;
+  opacity: 0.88;
+}
+
+/* ---------- Marque : animations ---------- */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes zoom-in-95 {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes stamp-press {
+  0% { opacity: 0; transform: rotate(-24deg) scale(1.5); }
+  60% { opacity: 0.95; transform: rotate(-8deg) scale(0.96); }
+  100% { opacity: 0.88; transform: rotate(-8deg) scale(1); }
+}
+@keyframes rule-draw {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes spark {
+  0% { opacity: 0.95; transform: translateY(-7px) scaleY(1); }
+  100% { opacity: 0; transform: translateY(-26px) scaleY(0.25); }
+}
+
+.animate-in { animation: fade-in 0.18s ease-out; }
+.animate-zoom-in { animation: zoom-in-95 0.18s ease-out; }
+.animate-fade-up { animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-stamp { animation: stamp-press 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both; }
+.animate-rule { animation: rule-draw 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: left; }
+
+/* ---------- Contenu rendu (analyse IA, bulletins) ---------- */
+.prose-edusync {
+  line-height: 1.7;
+}
+.prose-edusync ul,
+.prose-edusync ol {
+  margin-top: 0.5rem;
+}
+.prose-edusync strong {
+  font-weight: 700;
+}
+.prose-edusync blockquote {
+  border-left: 2px solid var(--color-primary);
+  padding-left: 0.75rem;
+  font-style: italic;
+  color: var(--color-muted-foreground);
+}
+
+/* ---------- Scrollbar discrète ---------- */
+@layer base {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-border) 80%, var(--foreground));
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-muted-foreground);
+    background-clip: content-box;
+  }
+}
+
+/* ---------- Impression (bulletins, rapports) ---------- */
+@media print {
+  aside,
+  header,
+  .print\:hidden {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  body {
+    background-image: none !important;
+  }
+  .surface-card {
+    box-shadow: none !important;
+    border-color: #b9ae97 !important;
+  }
+}
+
+/* ---------- Accessibilité : mouvement réduit ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* ════════════════════════════════════════════════════════════════════
+ *  5 THÈMES VISUELS COMPLETS — EduSync Pro
+ *  Chaque thème redefinis : couleurs, border-radius, ombres, fonts,
+ *  espacements, structure sidebar, header et layout de dashboard.
+ * ════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════
+   1. ATLAS — Institutionnel, clair, bleu marine + orange
+   Inspiré des dashboards éducatifs haut de gamme
+   ═══════════════════════════════════════ */
+[data-vtheme="atlas"] {
+  --radius: 0.75rem;
+  --background: #F8F9FC;
+  --foreground: #111827;
+  --card: #FFFFFF;
+  --card-foreground: #111827;
+  --popover: #FFFFFF;
+  --popover-foreground: #111827;
+  --primary: #1E3A6E;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EEF2FF;
+  --secondary-foreground: #1E3A6E;
+  --muted: #F3F4F8;
+  --muted-foreground: #6B7280;
+  --accent: #FFF3EE;
+  --accent-foreground: #E05A2B;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --success: #059669;
+  --success-foreground: #FFFFFF;
+  --warning: #D97706;
+  --warning-foreground: #FFFFFF;
+  --info: #2563EB;
+  --info-foreground: #FFFFFF;
+  --border: #E5E7EB;
+  --input: #E5E7EB;
+  --ring: #1E3A6E;
+  --stamp: #E05A2B;
+  --chart-1: #1E3A6E;
+  --chart-2: #E05A2B;
+  --chart-3: #059669;
+  --chart-4: #7C3AED;
+  --chart-5: #0891B2;
+  --sidebar: #1E3A6E;
+  --sidebar-foreground: rgba(255,255,255,0.90);
+  --sidebar-primary: #E05A2B;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: rgba(255,255,255,0.12);
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(255,255,255,0.12);
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: linear-gradient(135deg, #1E3A6E 0%, #2D52A0 100%);
+  --on-brand: #FFFFFF;
+  --on-brand-dim: rgba(255,255,255,0.65);
+  --brand-accent: #E05A2B;
+  --brand-rule: #E05A2B;
+  --brand-scrim: #1E3A6E;
+  --sidebar-wash: linear-gradient(180deg, #1E3A6E 0%, #172d57 100%);
+
+  /* Layout spécifique ATLAS */
+  --sidebar-w: 220px;
+  --header-h: 64px;
+  --card-shadow: 0 1px 3px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.04);
+  --card-shadow-hover: 0 4px 12px rgba(0,0,0,0.12), 0 8px 32px rgba(0,0,0,0.06);
+  --font-ui: var(--font-archivo), system-ui, sans-serif;
+  --font-heading: var(--font-fraunces), Georgia, serif;
+  --font-data: var(--font-jetbrains), monospace;
+}
+
+/* ═══════════════════════════════════════
+   2. OBSIDIAN — Dark premium, data-dense, bleu électrique + vert néon
+   Dashboard de monitoring scolaire haute densité
+   ═══════════════════════════════════════ */
+[data-vtheme="obsidian"] {
+  --radius: 0.5rem;
+  --background: #0D1117;
+  --foreground: #E6EDF3;
+  --card: #161B22;
+  --card-foreground: #E6EDF3;
+  --popover: #1C2128;
+  --popover-foreground: #E6EDF3;
+  --primary: #58A6FF;
+  --primary-foreground: #0D1117;
+  --secondary: #21262D;
+  --secondary-foreground: #E6EDF3;
+  --muted: #1C2128;
+  --muted-foreground: #8B949E;
+  --accent: #1F3251;
+  --accent-foreground: #58A6FF;
+  --destructive: #F85149;
+  --destructive-foreground: #FFFFFF;
+  --success: #3FB950;
+  --success-foreground: #0D1117;
+  --warning: #D29922;
+  --warning-foreground: #0D1117;
+  --info: #58A6FF;
+  --info-foreground: #0D1117;
+  --border: #30363D;
+  --input: #30363D;
+  --ring: #58A6FF;
+  --stamp: #3FB950;
+  --chart-1: #58A6FF;
+  --chart-2: #3FB950;
+  --chart-3: #D29922;
+  --chart-4: #BC8CFF;
+  --chart-5: #F85149;
+  --sidebar: #010409;
+  --sidebar-foreground: #8B949E;
+  --sidebar-primary: #58A6FF;
+  --sidebar-primary-foreground: #0D1117;
+  --sidebar-accent: #21262D;
+  --sidebar-accent-foreground: #E6EDF3;
+  --sidebar-border: #21262D;
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: linear-gradient(135deg, #161B22 0%, #0D1117 100%);
+  --on-brand: #E6EDF3;
+  --on-brand-dim: #8B949E;
+  --brand-accent: #3FB950;
+  --brand-rule: #58A6FF;
+  --brand-scrim: #010409;
+  --sidebar-wash: linear-gradient(180deg, #010409 0%, #0D1117 100%);
+
+  --sidebar-w: 240px;
+  --header-h: 56px;
+  --card-shadow: 0 0 0 1px rgba(48,54,61,1), 0 4px 24px rgba(0,0,0,0.5);
+  --card-shadow-hover: 0 0 0 1px rgba(88,166,255,0.4), 0 4px 24px rgba(88,166,255,0.1);
+  --font-ui: var(--font-archivo), system-ui, sans-serif;
+  --font-heading: var(--font-archivo), system-ui, sans-serif;
+  --font-data: var(--font-jetbrains), monospace;
+}
+
+/* ═══════════════════════════════════════
+   3. CAMPUS — Vert académique, layout éditorial, border-radius XXL
+   Dashboard chaleureux et lisible pour les enseignants
+   ═══════════════════════════════════════ */
+[data-vtheme="campus"] {
+  --radius: 1.25rem;
+  --background: #F0FDF4;
+  --foreground: #052E16;
+  --card: #FFFFFF;
+  --card-foreground: #052E16;
+  --popover: #FFFFFF;
+  --popover-foreground: #052E16;
+  --primary: #166534;
+  --primary-foreground: #FFFFFF;
+  --secondary: #DCFCE7;
+  --secondary-foreground: #166534;
+  --muted: #ECFDF5;
+  --muted-foreground: #4B7C5A;
+  --accent: #FEF3C7;
+  --accent-foreground: #92400E;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --success: #16A34A;
+  --success-foreground: #FFFFFF;
+  --warning: #F59E0B;
+  --warning-foreground: #FFFFFF;
+  --info: #0891B2;
+  --info-foreground: #FFFFFF;
+  --border: #BBF7D0;
+  --input: #BBF7D0;
+  --ring: #16A34A;
+  --stamp: #F59E0B;
+  --chart-1: #16A34A;
+  --chart-2: #F59E0B;
+  --chart-3: #0891B2;
+  --chart-4: #7C3AED;
+  --chart-5: #DC2626;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #374151;
+  --sidebar-primary: #166534;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #ECFDF5;
+  --sidebar-accent-foreground: #166534;
+  --sidebar-border: #D1FAE5;
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: linear-gradient(135deg, #166534 0%, #15803D 100%);
+  --on-brand: #FFFFFF;
+  --on-brand-dim: rgba(255,255,255,0.75);
+  --brand-accent: #F59E0B;
+  --brand-rule: #F59E0B;
+  --brand-scrim: #052E16;
+  --sidebar-wash: none;
+
+  --sidebar-w: 260px;
+  --header-h: 72px;
+  --card-shadow: 0 2px 8px rgba(16,185,129,0.08), 0 1px 2px rgba(0,0,0,0.04);
+  --card-shadow-hover: 0 8px 24px rgba(16,185,129,0.14), 0 2px 4px rgba(0,0,0,0.06);
+  --font-ui: var(--font-archivo), system-ui, sans-serif;
+  --font-heading: var(--font-fraunces), Georgia, serif;
+  --font-data: var(--font-jetbrains), monospace;
+}
+
+/* ═══════════════════════════════════════
+   4. AURORA — SaaS moderne, gradient mesh, glassmorphism
+   Dashboard nouvelle génération, style Vercel/Linear
+   ═══════════════════════════════════════ */
+[data-vtheme="aurora"] {
+  --radius: 1rem;
+  --background: #0F0C29;
+  --foreground: #F8FAFC;
+  --card: rgba(255,255,255,0.05);
+  --card-foreground: #F8FAFC;
+  --popover: rgba(15,12,41,0.95);
+  --popover-foreground: #F8FAFC;
+  --primary: #7C3AED;
+  --primary-foreground: #FFFFFF;
+  --secondary: rgba(124,58,237,0.15);
+  --secondary-foreground: #A78BFA;
+  --muted: rgba(255,255,255,0.06);
+  --muted-foreground: #94A3B8;
+  --accent: rgba(6,182,212,0.15);
+  --accent-foreground: #22D3EE;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --success: #10B981;
+  --success-foreground: #FFFFFF;
+  --warning: #F59E0B;
+  --warning-foreground: #FFFFFF;
+  --info: #06B6D4;
+  --info-foreground: #FFFFFF;
+  --border: rgba(255,255,255,0.1);
+  --input: rgba(255,255,255,0.08);
+  --ring: #7C3AED;
+  --stamp: #06B6D4;
+  --chart-1: #7C3AED;
+  --chart-2: #06B6D4;
+  --chart-3: #10B981;
+  --chart-4: #F59E0B;
+  --chart-5: #EF4444;
+  --sidebar: rgba(255,255,255,0.03);
+  --sidebar-foreground: #94A3B8;
+  --sidebar-primary: #A78BFA;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: rgba(124,58,237,0.2);
+  --sidebar-accent-foreground: #DDD6FE;
+  --sidebar-border: rgba(255,255,255,0.08);
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: linear-gradient(135deg, #7C3AED 0%, #4F46E5 50%, #0F0C29 100%);
+  --on-brand: #FFFFFF;
+  --on-brand-dim: rgba(255,255,255,0.65);
+  --brand-accent: #22D3EE;
+  --brand-rule: #A78BFA;
+  --brand-scrim: #0F0C29;
+  --sidebar-wash: none;
+
+  --sidebar-w: 220px;
+  --header-h: 60px;
+  --card-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 8px 32px rgba(0,0,0,0.4);
+  --card-shadow-hover: 0 0 0 1px rgba(124,58,237,0.5), 0 8px 32px rgba(124,58,237,0.2);
+  --font-ui: var(--font-archivo), system-ui, sans-serif;
+  --font-heading: var(--font-archivo), system-ui, sans-serif;
+  --font-data: var(--font-jetbrains), monospace;
+}
+
+/* ═══════════════════════════════════════
+   5. TERMINAL — Monospace, vert sur noir, style monitoring
+   Dashboard de type ops/analytics, chiffres en avant
+   ═══════════════════════════════════════ */
+[data-vtheme="terminal"] {
+  --radius: 0.25rem;
+  --background: #0A0A0A;
+  --foreground: #00FF41;
+  --card: #0F0F0F;
+  --card-foreground: #CCCCCC;
+  --popover: #111111;
+  --popover-foreground: #CCCCCC;
+  --primary: #00FF41;
+  --primary-foreground: #0A0A0A;
+  --secondary: #1A1A1A;
+  --secondary-foreground: #AAAAAA;
+  --muted: #141414;
+  --muted-foreground: #555555;
+  --accent: #1A2A1A;
+  --accent-foreground: #00FF41;
+  --destructive: #FF4444;
+  --destructive-foreground: #0A0A0A;
+  --success: #00FF41;
+  --success-foreground: #0A0A0A;
+  --warning: #FF6B35;
+  --warning-foreground: #0A0A0A;
+  --info: #00BFFF;
+  --info-foreground: #0A0A0A;
+  --border: #222222;
+  --input: #1A1A1A;
+  --ring: #00FF41;
+  --stamp: #FF6B35;
+  --chart-1: #00FF41;
+  --chart-2: #FF6B35;
+  --chart-3: #00BFFF;
+  --chart-4: #FFD700;
+  --chart-5: #FF4444;
+  --sidebar: #050505;
+  --sidebar-foreground: #555555;
+  --sidebar-primary: #00FF41;
+  --sidebar-primary-foreground: #0A0A0A;
+  --sidebar-accent: #1A2A1A;
+  --sidebar-accent-foreground: #00FF41;
+  --sidebar-border: #1A1A1A;
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: linear-gradient(180deg, #001100 0%, #0A0A0A 100%);
+  --on-brand: #00FF41;
+  --on-brand-dim: #005500;
+  --brand-accent: #FF6B35;
+  --brand-rule: #00FF41;
+  --brand-scrim: #001100;
+  --sidebar-wash: none;
+
+  --sidebar-w: 200px;
+  --header-h: 48px;
+  --card-shadow: 0 0 0 1px #222222, inset 0 0 0 1px #1a1a1a;
+  --card-shadow-hover: 0 0 0 1px #00FF41, 0 0 20px rgba(0,255,65,0.1);
+  --font-ui: var(--font-jetbrains), monospace;
+  --font-heading: var(--font-jetbrains), monospace;
+  --font-data: var(--font-jetbrains), monospace;
+}
+
+/* ═══════════════════════════════════════
+   SURCHARGES GLOBALES PAR THÈME
+   ═══════════════════════════════════════ */
+
+/* Aurora : fond gradient mesh animé */
+[data-vtheme="aurora"] body {
+  background: radial-gradient(ellipse 80% 80% at 50% -20%, rgba(120,40,200,0.3) 0%, transparent 60%),
+              radial-gradient(ellipse 60% 60% at 80% 80%, rgba(6,182,212,0.2) 0%, transparent 60%),
+              radial-gradient(ellipse 50% 50% at 20% 90%, rgba(79,70,229,0.2) 0%, transparent 60%),
+              #0F0C29;
+  background-attachment: fixed;
+}
+
+/* Terminal : scanlines overlay */
+[data-vtheme="terminal"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 2px,
+    rgba(0,255,65,0.015) 2px,
+    rgba(0,255,65,0.015) 4px
+  );
+}
+
+/* Terminal : tout en monospace */
+[data-vtheme="terminal"] body,
+[data-vtheme="terminal"] h1,
+[data-vtheme="terminal"] h2,
+[data-vtheme="terminal"] h3,
+[data-vtheme="terminal"] h4 {
+  font-family: var(--font-jetbrains), monospace !important;
+  letter-spacing: 0.03em;
+}
+
+/* Aurora : glassmorphism cards */
+[data-vtheme="aurora"] .surface-card {
+  background: rgba(255,255,255,0.05) !important;
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(255,255,255,0.1) !important;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4) !important;
+}
+
+/* Campus : ombres colorées */
+[data-vtheme="campus"] .surface-card {
+  box-shadow: var(--card-shadow) !important;
+}
+
+/* Atlas : ombres douces */
+[data-vtheme="atlas"] .surface-card {
+  box-shadow: var(--card-shadow) !important;
+}
+
+/* Obsidian : border au lieu d'ombre */
+[data-vtheme="obsidian"] .surface-card {
+  box-shadow: var(--card-shadow) !important;
+}
