@@ -238,8 +238,9 @@ write(str(sidebar_path), sidebar)
 css_path = Path("src/app/globals.css")
 css = read(str(css_path))
 brand_marker = "/* ---------- Identité unique officielle : EduGabon ---------- */"
-if "/* ---------- Mode clair : papier ---------- */" in css:
-    start = css.index("/* ---------- Mode clair : papier ---------- */")
+original_marker = "/* ---------- Mode clair : papier ---------- */"
+if original_marker in css:
+    start = css.index(original_marker)
     end = css.index("/* ---------- Base ---------- */", start)
     brand_tokens = """
     /* ---------- Identité unique officielle : EduGabon ---------- */
@@ -305,13 +306,6 @@ if "/* ---------- Mode clair : papier ---------- */" in css:
     }
 
     """
-else:
-    if brand_marker not in css:
-        raise SystemExit("EduGabon brand palette marker not found in globals.css.")
-    brand_tokens = ""
-
-if brand_tokens:
-    if "/* ---------- Mode clair : papier ---------- */" in css:
     css = css[:start] + dedent(brand_tokens).lstrip("\n") + css[end:]
 elif brand_marker not in css:
     raise SystemExit("EduGabon brand palette marker not found in globals.css.")
