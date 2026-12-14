@@ -305,7 +305,13 @@ if "/* ---------- Mode clair : papier ---------- */" in css:
     }
 
     """
-css = css[:start] + dedent(brand_tokens).lstrip("\n") + css[end:]
+else:
+    if brand_marker not in css:
+        raise SystemExit("EduGabon brand palette marker not found in globals.css.")
+    brand_tokens = ""
+
+if brand_tokens:
+    css = css[:start] + dedent(brand_tokens).lstrip("\n") + css[end:]
 css = css.replace("background-image: var(--brand-field);", "background-color: var(--brand-field); background-image: none;")
 css = css.replace('font-family: var(--font-fraunces), Georgia, "Times New Roman", serif;', 'font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;')
 write(str(css_path), css)
