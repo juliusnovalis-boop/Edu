@@ -35,8 +35,9 @@ export const metadata: Metadata = {
     icon: [
       { url: "/brand/EduGabon-icon.svg", type: "image/svg+xml" },
       { url: "/brand/EduGabon-icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/brand/EduGabon-icon-1024.png", sizes: "1024x1024", type: "image/png" },
     ],
-    apple: "/brand/EduGabon-icon-512.png",
+    apple: "/brand/EduGabon-icon-1024.png",
   },
 };
 
