@@ -92,7 +92,7 @@ function MockAuth() {
           <Wordmark tone="chalk" className="scale-90 origin-left" />
           <div>
             <p className="max-w-[12ch] font-display text-[1.75rem] font-semibold leading-[1] tracking-[-0.03em] text-[#F7F3EA]">
-              Toute votre école, <span className="text-[#e8836a]">consignée</span> au registre.
+              Toute votre école, <span className="text-[#F4C542]">consignée</span> au registre.
             </p>
             <span className="mt-4 block h-[3px] w-16 bg-[#F4C542]" />
           </div>
