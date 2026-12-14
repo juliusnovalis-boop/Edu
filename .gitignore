@@ -1,0 +1,32 @@
+# ═══════════════════════════════════════════════════════════════
+#  EduGabon — règles Git (aucun secret ne doit jamais atteindre GitHub)
+# ═══════════════════════════════════════════════════════════════
+
+# ── Environnement & secrets ────────────────────────────────────
+.env
+.env.*
+!.env.example
+.vercel/
+
+# ── Dépendances & artefacts de build ───────────────────────────
+node_modules/
+.next/
+.next-mobile/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# ── Sauvegardes de base & journaux ─────────────────────────────
+backups/
+*.dump
+*.sql.gz
+*.log
+
+# ── Éditeurs / système ─────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+coverage/
+
+# Captures du test navigateur du Preview (privé, non versionné)
+.preview/
