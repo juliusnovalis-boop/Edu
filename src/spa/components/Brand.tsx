@@ -24,7 +24,7 @@ export function LogoMark({
   return (
     <img
       src="/brand/EduGabon-icon.svg"
-      alt="EduGabon"
+      alt="Symbole officiel EduGabon"
       className={cn("size-8 shrink-0 object-contain", className)}
       width={512}
       height={512}
