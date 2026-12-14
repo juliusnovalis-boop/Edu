@@ -212,9 +212,10 @@ old_header = '''        <NavLink to="/dashboard" onClick={onNavigate} className=
 new_header = '''        <NavLink to="/dashboard" onClick={onNavigate} className="group block max-w-full">
           <Wordmark tone="chalk" className="transition-opacity group-hover:opacity-90" />
         </NavLink>'''
-if old_header not in sidebar:
+if old_header in sidebar:
+    sidebar = sidebar.replace(old_header, new_header)
+elif new_header not in sidebar:
     raise SystemExit("Could not safely locate the current sidebar brand block.")
-sidebar = sidebar.replace(old_header, new_header)
 old_switchers = '''        <span className="mb-2 block text-[9.5px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/60">
           Thème visuel
         </span>
@@ -224,19 +225,23 @@ old_switchers = '''        <span className="mb-2 block text-[9.5px] font-semibol
           Palette
         </span>
         <ThemeSwitcher className="mb-4" />'''
-if old_switchers not in sidebar:
-    raise SystemExit("Could not safely locate the old sidebar theme galleries.")
-sidebar = sidebar.replace(old_switchers, '''        <div className="mb-4 rounded-md border border-sidebar-border px-3 py-2">
+new_identity = '''        <div className="mb-4 rounded-md border border-sidebar-border px-3 py-2">
           <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/65">Identité officielle</span>
           <span className="mt-1 block text-[11px] font-semibold text-sidebar-foreground">EduGabon · Gestion scolaire</span>
-        </div>''')
+        </div>'''
+if old_switchers in sidebar:
+    sidebar = sidebar.replace(old_switchers, new_identity)
+elif "Identité officielle" not in sidebar:
+    raise SystemExit("Could not safely locate the sidebar identity block.")
 write(str(sidebar_path), sidebar)
 
 css_path = Path("src/app/globals.css")
 css = read(str(css_path))
-start = css.index("/* ---------- Mode clair : papier ---------- */")
-end = css.index("/* ---------- Base ---------- */", start)
-brand_tokens = """
+brand_marker = "/* ---------- Identité unique officielle : EduGabon ---------- */"
+if "/* ---------- Mode clair : papier ---------- */" in css:
+    start = css.index("/* ---------- Mode clair : papier ---------- */")
+    end = css.index("/* ---------- Base ---------- */", start)
+    brand_tokens = """
     /* ---------- Identité unique officielle : EduGabon ---------- */
     :root,
     [data-theme="registre"] {
