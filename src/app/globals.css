@@ -78,13 +78,13 @@
   --shadow-float: 0 2px 0 oklch(0.2 0.02 80 / 0.06), 0 24px 48px -32px oklch(0.2 0.03 80 / 0.85);
 }
 
-/* ---------- Mode clair : papier ---------- */
+/* ---------- Identité officielle unique : EduGabon ---------- */
 :root {
   --radius: 0.375rem;
   --ink: #12355B;
   --chalk: #0E8F6E;
-  --kraft: #ECE5D6;
-  --stamp: #0E8F6E;
+  --kraft: #F7F3EA;
+  --stamp: #F4C542;
   --background: #F7F3EA;
   --foreground: #12355B;
   --card: #FFFFFF;
@@ -92,123 +92,65 @@
   --popover: #FFFFFF;
   --popover-foreground: #12355B;
   --primary: #12355B;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EFE9DC;
+  --primary-foreground: #F7F3EA;
+  --secondary: #E8EFEA;
   --secondary-foreground: #12355B;
-  --muted: #F1ECE1;
-  --muted-foreground: #5B6B84;
-  --accent: #E4F1EC;
-  --accent-foreground: #0B6B52;
-  --destructive: #B3261E;
+  --muted: #F0EDE5;
+  --muted-foreground: #52677D;
+  --accent: #E5F1EC;
+  --accent-foreground: #0E8F6E;
+  --destructive: #B42318;
   --destructive-foreground: #FFFFFF;
   --success: #0E8F6E;
   --success-foreground: #FFFFFF;
   --warning: #F4C542;
   --warning-foreground: #12355B;
-  --info: #2E6FA8;
-  --info-foreground: #FFFFFF;
-  --border: rgba(18,53,91,0.14);
-  --input: rgba(18,53,91,0.24);
+  --info: #12355B;
+  --info-foreground: #F7F3EA;
+  --border: rgba(18, 53, 91, 0.16);
+  --input: rgba(18, 53, 91, 0.24);
   --ring: #0E8F6E;
   --chart-1: #12355B;
   --chart-2: #0E8F6E;
   --chart-3: #F4C542;
   --chart-4: #2E6FA8;
   --chart-5: #9AA7B8;
-  --sidebar: #08192B;
-  --sidebar-foreground: rgba(226,238,248,0.78);
+  --sidebar: #12355B;
+  --sidebar-foreground: #F7F3EA;
   --sidebar-primary: #F4C542;
-  --sidebar-primary-foreground: #08192B;
-  --sidebar-accent: rgba(244,197,66,0.12);
+  --sidebar-primary-foreground: #12355B;
+  --sidebar-accent: #1A466F;
   --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: rgba(247,243,234,0.10);
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
+  --sidebar-border: rgba(247, 243, 234, 0.20);
+  --paper-texture: none;
+  --paper-blend: normal;
   --brand-field: #12355B;
-  --on-brand: #FFFFFF;
-  --on-brand-dim: rgba(255,255,255,0.68);
+  --on-brand: #F7F3EA;
+  --on-brand-dim: rgba(247, 243, 234, 0.82);
   --brand-accent: #F4C542;
   --brand-rule: #F4C542;
   --brand-scrim: #12355B;
-  --sidebar-wash:
-    repeating-linear-gradient(0deg, rgba(247,243,234,0.035) 0 1px, transparent 1px 48px),
-    repeating-linear-gradient(90deg, rgba(247,243,234,0.035) 0 1px, transparent 1px 48px),
-    radial-gradient(130% 55% at 50% 0%, rgba(14,143,110,0.26) 0%, transparent 62%),
-    linear-gradient(180deg, #0A1E33 0%, #071426 100%);
-
+  --sidebar-wash: none;
+  --font-archivo: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-fraunces: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-heading: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-data: var(--font-jetbrains), ui-monospace, Menlo, monospace;
 }
 
-/* ---------- Mode sombre : tableau nocturne ---------- */
-.dark {
-  --ink: #F7F3EA;
-  --chalk: #7ED9BE;
-  --kraft: #16283F;
-  --stamp: #F4C542;
-  --ink: #12355B;
-  --chalk: #0E8F6E;
-  --kraft: #ECE5D6;
-  --stamp: #0E8F6E;
-  --background: #0D1B2E;
-  --foreground: #F7F3EA;
-  --card: #132539;
-  --card-foreground: #F7F3EA;
-  --popover: #16293F;
-  --popover-foreground: #F7F3EA;
-  --primary: #F4C542;
-  --primary-foreground: #12355B;
-  --secondary: #16293F;
-  --secondary-foreground: #F7F3EA;
-  --muted: #14243A;
-  --muted-foreground: #9FB1C7;
-  --accent: #17324A;
-  --accent-foreground: #7ED9BE;
-  --destructive: #FF6B5A;
-  --destructive-foreground: #12355B;
-  --success: #17A67F;
-  --success-foreground: #08172A;
-  --warning: #F4C542;
-  --warning-foreground: #12355B;
-  --info: #4E8FD0;
-  --info-foreground: #08172A;
-  --border: rgba(247,243,234,0.16);
-  --input: rgba(247,243,234,0.26);
-  --ring: #F4C542;
-  --chart-1: #F4C542;
-  --chart-2: #0E8F6E;
-  --chart-3: #4E8FD0;
-  --chart-4: #7ED9BE;
-  --chart-5: #C6D2E2;
-  --sidebar: #0A1626;
-  --sidebar-foreground: rgba(247,243,234,0.85);
-  --sidebar-primary: #F4C542;
-  --sidebar-primary-foreground: #12355B;
-  --sidebar-accent: rgba(255,255,255,0.08);
-  --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: rgba(255,255,255,0.12);
-  --paper-texture: none;
-  --paper-blend: normal;
-  --brand-field: #0D1B2E;
-  --on-brand: #F7F3EA;
-  --on-brand-dim: rgba(247,243,234,0.66);
-  --brand-accent: #F4C542;
-  --brand-rule: #F4C542;
-  --brand-scrim: #0A1626;
-  --sidebar-wash: #0A1626;
-
-}
+/* ══════════════════════════════════════════════════════════════════
+ *  THÈME UNIQUE — identité officielle EduGabon
+ *  Bleu encre, vert émeraude, jaune signal et blanc cassé.
+ * ══════════════════════════════════════════════════════════════════ */
 
 /* ══════════════════════════════════════════════════════════════════
  *  THÈME UNIQUE — identité EduGabon « Papier »
 
  *
- *  Chaque thème redéfinit la totalité des jetons (aucune fuite de
- *  couleur d'un thème à l'autre) plus les variables de marque :
- *  champ photographié, encre posée dessus, filet d'accent, texture de
- *  fond et voile de la barre latérale.
- *  Basculer : document.documentElement.dataset.theme
+ *  Une seule palette et une seule présentation sur toute l'application.
  * ══════════════════════════════════════════════════════════════════ */
 
-/* ─── 1 · REGISTRE — papier crème, encre, vert tableau, cachet vermillon ─── */
+/* ─── Registre — blanc cassé, bleu encre, vert émeraude, jaune signal ─── */
 /* ---------- Base ---------- */
 @layer base {
   * {
@@ -267,7 +209,8 @@
 
 /** Champ de tableau vert (marque de l'identité) */
 @utility gradient-primary {
-  background-image: var(--brand-field);
+  background-color: var(--brand-field);
+  background-image: none;
 }
 
 /** Sur-titre administratif : petites capitales espacées */
@@ -415,7 +358,7 @@
   }
 }
 /* ════════════════════════════════════════════════════════════════════
- *  5 THÈMES VISUELS COMPLETS — EduGabon
+ *  THÈME VISUEL UNIQUE — EduGabon
  *  Chaque thème redefinis : couleurs, border-radius, ombres, fonts,
  *  espacements, structure sidebar, header et layout de dashboard.
  * ════════════════════════════════════════════════════════════════════ */
@@ -427,8 +370,8 @@ THÈME UNIQUE — identité EduGabon « Papier »
   --radius: 0.375rem;
   --ink: #12355B;
   --chalk: #0E8F6E;
-  --kraft: #ECE5D6;
-  --stamp: #0E8F6E;
+  --kraft: #F7F3EA;
+  --stamp: #F4C542;
   --background: #F7F3EA;
   --foreground: #12355B;
   --card: #FFFFFF;
@@ -436,57 +379,52 @@ THÈME UNIQUE — identité EduGabon « Papier »
   --popover: #FFFFFF;
   --popover-foreground: #12355B;
   --primary: #12355B;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EFE9DC;
+  --primary-foreground: #F7F3EA;
+  --secondary: #E8EFEA;
   --secondary-foreground: #12355B;
-  --muted: #F1ECE1;
-  --muted-foreground: #5B6B84;
-  --accent: #E4F1EC;
-  --accent-foreground: #0B6B52;
-  --destructive: #B3261E;
+  --muted: #F0EDE5;
+  --muted-foreground: #52677D;
+  --accent: #E5F1EC;
+  --accent-foreground: #0E8F6E;
+  --destructive: #B42318;
   --destructive-foreground: #FFFFFF;
   --success: #0E8F6E;
   --success-foreground: #FFFFFF;
   --warning: #F4C542;
   --warning-foreground: #12355B;
-  --info: #2E6FA8;
-  --info-foreground: #FFFFFF;
-  --border: rgba(18,53,91,0.14);
-  --input: rgba(18,53,91,0.24);
+  --info: #12355B;
+  --info-foreground: #F7F3EA;
+  --border: rgba(18, 53, 91, 0.16);
+  --input: rgba(18, 53, 91, 0.24);
   --ring: #0E8F6E;
   --chart-1: #12355B;
   --chart-2: #0E8F6E;
   --chart-3: #F4C542;
   --chart-4: #2E6FA8;
   --chart-5: #9AA7B8;
-  --sidebar: #08192B;
-  --sidebar-foreground: rgba(226,238,248,0.78);
+  --sidebar: #12355B;
+  --sidebar-foreground: #F7F3EA;
   --sidebar-primary: #F4C542;
-  --sidebar-primary-foreground: #08192B;
-  --sidebar-accent: rgba(244,197,66,0.12);
+  --sidebar-primary-foreground: #12355B;
+  --sidebar-accent: #1A466F;
   --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: rgba(247,243,234,0.10);
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
+  --sidebar-border: rgba(247, 243, 234, 0.20);
+  --paper-texture: none;
+  --paper-blend: normal;
   --brand-field: #12355B;
-  --on-brand: #FFFFFF;
-  --on-brand-dim: rgba(255,255,255,0.68);
+  --on-brand: #F7F3EA;
+  --on-brand-dim: rgba(247, 243, 234, 0.82);
   --brand-accent: #F4C542;
   --brand-rule: #F4C542;
   --brand-scrim: #12355B;
-  --sidebar-wash:
-    repeating-linear-gradient(0deg, rgba(247,243,234,0.035) 0 1px, transparent 1px 48px),
-    repeating-linear-gradient(90deg, rgba(247,243,234,0.035) 0 1px, transparent 1px 48px),
-    radial-gradient(130% 55% at 50% 0%, rgba(14,143,110,0.26) 0%, transparent 62%),
-    linear-gradient(180deg, #0A1E33 0%, #071426 100%);
+  --sidebar-wash: none;
   --sidebar-w: 240px;
   --header-h: 64px;
-  --card-shadow: 0 0 0 1px rgba(18,53,91,0.10);
-  --card-shadow-hover: 0 0 0 1px rgba(18,53,91,0.22), 0 6px 18px -12px rgba(18,53,91,0.45);
-  --font-ui: "Helvetica Neue", Helvetica, Arial, var(--font-archivo), system-ui, sans-serif;
-  --font-heading: "Helvetica Neue", Helvetica, Arial, var(--font-archivo), system-ui, sans-serif;
+  --card-shadow: 0 0 0 1px rgba(18, 53, 91, 0.10);
+  --card-shadow-hover: 0 0 0 1px rgba(18, 53, 91, 0.22), 0 6px 18px -12px rgba(18, 53, 91, 0.32);
+  --font-ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-heading: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-data: var(--font-jetbrains), ui-monospace, Menlo, monospace;
-
 }
 
 /* ═══════════════════════════════════════
