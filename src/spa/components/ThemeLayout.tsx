@@ -28,8 +28,6 @@ import {
 import { useAuth } from "../lib/auth";
 import { ROLE_LABELS } from "../lib/types";
 import { ClickSpark, ScrollProgress } from "./effects";
-import { VThemeSwitcher } from "./VThemeSwitcher";
-import { readVisualTheme, type VisualTheme } from "../lib/theme-store";
 
 const NAV = [
   { label: "Tableau de bord", url: "/dashboard", icon: LayoutGrid },
@@ -47,15 +45,6 @@ const NAV = [
   { label: "Paramètres", url: "/settings", icon: Settings },
 ];
 
-function useVTheme(): VisualTheme {
-  const [t, setT] = useState<VisualTheme>(readVisualTheme);
-  useEffect(() => {
-    const sync = () => setT(readVisualTheme());
-    window.addEventListener("edusync:visual-theme", sync);
-    return () => window.removeEventListener("edusync:visual-theme", sync);
-  }, []);
-  return t;
-}
 
 function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const initials = name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -144,7 +133,7 @@ function MobileNav({
         <div className="border-t px-4 py-4 space-y-4" style={{ borderColor: "var(--border)" }}>
           <div>
             <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70">Thèmes</p>
-            <VThemeSwitcher compact />
+            <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span>
           </div>
           <div className="flex items-center gap-3 rounded-2xl bg-muted/70 p-3">
             <Avatar name={displayName} size={34} />
@@ -203,7 +192,7 @@ function AtlasLayout({ session, signOut, navigate }: LayoutProps) {
           ))}
         </nav>
         <div className="border-t border-sidebar-border px-4 py-4 space-y-3">
-          <VThemeSwitcher compact />
+          <span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span>
           <div className="flex items-center gap-2.5">
             <Avatar name={displayName} size={32} />
             <div className="min-w-0">
@@ -290,7 +279,7 @@ function ObsidianLayout({ session, signOut, navigate }: LayoutProps) {
             <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input placeholder="Rechercher élèves, classes, rapports…" className="h-8 w-full rounded-md border border-border bg-secondary pl-9 pr-4 text-[12.5px] text-foreground outline-none focus:border-primary transition-colors" onKeyDown={(e) => e.key === "Enter" && navigate("/students")} />
           </div>
-          <div className="ml-auto flex items-center gap-2"><VThemeSwitcher compact /><button className="relative rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"><Bell className="size-4" /><span className="absolute right-1 top-1 size-1.5 rounded-full bg-[var(--stamp)]" /></button><button className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"><RefreshCw className="size-3.5" /></button><div className="ml-1 h-5 w-px bg-border" /><Avatar name={displayName} size={28} /></div>
+          <div className="ml-auto flex items-center gap-2"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span><button className="relative rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"><Bell className="size-4" /><span className="absolute right-1 top-1 size-1.5 rounded-full bg-[var(--stamp)]" /></button><button className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"><RefreshCw className="size-3.5" /></button><div className="ml-1 h-5 w-px bg-border" /><Avatar name={displayName} size={28} /></div>
         </header>
         <div className="border-b border-border bg-background px-5 py-3"><p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }).toUpperCase()}</p><h1 className="mt-0.5 font-heading text-[1.6rem] font-bold leading-none tracking-tight">Bonjour, {displayName.split(" ")[0]}</h1></div>
         <main className="flex-1 p-5"><Outlet /></main>
@@ -324,7 +313,7 @@ function CampusLayout({ session, signOut, navigate }: LayoutProps) {
           <div className="mb-2 mt-5 px-2 text-[10.5px] font-bold uppercase tracking-widest text-muted-foreground/60">Administration</div>
           {NAV.slice(11).map((item) => <NavLink key={item.url} to={item.url} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-all mb-0.5 ${isActive ? "bg-primary text-white shadow-md" : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}`}><item.icon className="size-4 shrink-0" />{item.label}</NavLink>)}
         </nav>
-        <div className="border-t border-border p-4 space-y-3"><VThemeSwitcher compact /><div className="flex items-center gap-3 rounded-2xl bg-secondary p-3"><Avatar name={displayName} size={36} /><div className="min-w-0 flex-1"><p className="truncate text-[12.5px] font-semibold">{displayName}</p><p className="truncate text-[11px] text-muted-foreground">{roleLabel}</p></div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-destructive transition-colors"><LogOut className="size-4" /></button></div></div>
+        <div className="border-t border-border p-4 space-y-3"><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span><div className="flex items-center gap-3 rounded-2xl bg-secondary p-3"><Avatar name={displayName} size={36} /><div className="min-w-0 flex-1"><p className="truncate text-[12.5px] font-semibold">{displayName}</p><p className="truncate text-[11px] text-muted-foreground">{roleLabel}</p></div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-destructive transition-colors"><LogOut className="size-4" /></button></div></div>
       </aside>
 
       <div className="flex flex-1 flex-col lg:pl-[260px]">
@@ -356,7 +345,7 @@ function AuroraLayout({ session, signOut, navigate }: LayoutProps) {
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[220px] flex-col border-r lg:flex" style={{ background: "var(--sidebar)", borderColor: "var(--sidebar-border)", backdropFilter: "blur(16px)" }}>
         <div className="flex h-[60px] shrink-0 items-center gap-3 px-5"><div className="relative flex size-8 items-center justify-center"><div className="absolute inset-0 rounded-full bg-primary opacity-30 blur-md" /><GraduationCap className="relative size-5 text-primary" /></div><div><span className="bg-gradient-to-r from-primary to-[var(--stamp)] bg-clip-text text-[14px] font-bold text-transparent">EduSync Pro</span></div></div>
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">{NAV.map((item) => <NavLink key={item.url} to={item.url} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-[12.5px] font-medium transition-all ${isActive ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[0_0_12px_rgba(124,58,237,0.3)]" : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"}`}><item.icon className="size-4 shrink-0" />{item.label}</NavLink>)}</nav>
-        <div className="border-t p-3 space-y-2.5" style={{ borderColor: "var(--sidebar-border)" }}><VThemeSwitcher compact /><div className="flex items-center gap-2.5"><Avatar name={displayName} size={30} /><div className="min-w-0 flex-1"><p className="truncate text-[11.5px] font-semibold text-foreground">{displayName}</p><p className="truncate text-[10px] text-muted-foreground">{roleLabel}</p></div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-primary transition-colors"><LogOut className="size-3.5" /></button></div></div>
+        <div className="border-t p-3 space-y-2.5" style={{ borderColor: "var(--sidebar-border)" }}><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span><div className="flex items-center gap-2.5"><Avatar name={displayName} size={30} /><div className="min-w-0 flex-1"><p className="truncate text-[11.5px] font-semibold text-foreground">{displayName}</p><p className="truncate text-[10px] text-muted-foreground">{roleLabel}</p></div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-primary transition-colors"><LogOut className="size-3.5" /></button></div></div>
       </aside>
 
       <div className="flex flex-1 flex-col lg:pl-[220px]">
@@ -393,7 +382,7 @@ function TerminalLayout({ session, signOut, navigate }: LayoutProps) {
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[200px] flex-col border-r lg:flex" style={{ background: "var(--sidebar)", borderColor: "var(--border)" }}>
         <div className="border-b px-4 py-3" style={{ borderColor: "var(--border)" }}><div className="text-[11px] text-muted-foreground">$ edusync --version</div><div className="mt-1 text-[13px] font-bold" style={{ color: "var(--primary)" }}>EduSync Pro v1.0</div></div>
         <nav className="flex-1 overflow-y-auto px-2 py-2">{NAV.map((item) => <NavLink key={item.url} to={item.url} className={({ isActive }) => `flex items-center gap-2 px-2 py-1.5 text-[11.5px] transition-all ${isActive ? "text-[var(--primary)] bg-sidebar-accent" : "text-muted-foreground hover:text-[var(--primary)] hover:bg-sidebar-accent/50"}`}>{({ isActive }) => <><span style={{ color: isActive ? "var(--primary)" : "var(--muted-foreground)" }}>›</span>{item.label.toLowerCase()}</>}</NavLink>)}</nav>
-        <div className="border-t px-3 py-3 space-y-1.5 text-[10px]" style={{ borderColor: "var(--border)" }}><VThemeSwitcher compact /><div className="text-muted-foreground">USER: {displayName.split(" ")[0].toUpperCase()}</div><div className="text-muted-foreground">ROLE: {session.role}</div><div style={{ color: "var(--primary)" }}>SYSTEM: ONLINE ■</div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-[var(--stamp)] transition-colors text-[10px]">[logout]</button></div>
+        <div className="border-t px-3 py-3 space-y-1.5 text-[10px]" style={{ borderColor: "var(--border)" }}><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span><div className="text-muted-foreground">USER: {displayName.split(" ")[0].toUpperCase()}</div><div className="text-muted-foreground">ROLE: {session.role}</div><div style={{ color: "var(--primary)" }}>SYSTEM: ONLINE ■</div><button onClick={() => { signOut(); navigate("/auth", { replace: true }); }} className="text-muted-foreground hover:text-[var(--stamp)] transition-colors text-[10px]">[logout]</button></div>
       </aside>
 
       <div className="flex flex-1 flex-col lg:pl-[200px]">
@@ -402,7 +391,7 @@ function TerminalLayout({ session, signOut, navigate }: LayoutProps) {
             <button type="button" className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-[var(--primary)] lg:hidden" onClick={() => setOpen(true)}><Menu className="size-4" /></button>
             <span className="text-muted-foreground">edusync@school</span><span style={{ color: "var(--primary)" }}>~</span><span className="text-muted-foreground">$</span>
           </div>
-          <div className="flex items-center gap-4 text-[11px]"><span style={{ color: "var(--primary)" }}>{now.toLocaleTimeString("fr-FR")}</span><VThemeSwitcher compact /><button className="text-muted-foreground hover:text-[var(--primary)]"><Bell className="size-3.5" /></button></div>
+          <div className="flex items-center gap-4 text-[11px]"><span style={{ color: "var(--primary)" }}>{now.toLocaleTimeString("fr-FR")}</span><span className="text-[9px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/65">EduGabon</span><button className="text-muted-foreground hover:text-[var(--primary)]"><Bell className="size-3.5" /></button></div>
         </header>
         <main className="flex-1 p-4"><Outlet /></main>
         <footer className="border-t px-4 py-1.5 text-[10px] text-muted-foreground flex gap-4" style={{ borderColor: "var(--border)" }}><span>CPU: 12%</span><span>MEM: 234MB</span><span style={{ color: "var(--primary)" }}>DB: OK</span><span className="ml-auto">Last sync: {now.toLocaleTimeString("fr-FR")}</span></footer>
@@ -414,7 +403,6 @@ function TerminalLayout({ session, signOut, navigate }: LayoutProps) {
 export default function ThemeLayout() {
   const { session, loading, signOut } = useAuth();
   const navigate = useNavigate();
-  const vtheme = useVTheme();
 
   useEffect(() => {
     if (!loading && !session) navigate("/auth", { replace: true });
@@ -437,11 +425,7 @@ export default function ThemeLayout() {
     <>
       <ScrollProgress />
       <ClickSpark />
-      {vtheme === "atlas" && <AtlasLayout {...props} />}
-      {vtheme === "obsidian" && <ObsidianLayout {...props} />}
-      {vtheme === "campus" && <CampusLayout {...props} />}
-      {vtheme === "aurora" && <AuroraLayout {...props} />}
-      {vtheme === "terminal" && <TerminalLayout {...props} />}
+      <AtlasLayout {...props} />
     </>
   );
 }
