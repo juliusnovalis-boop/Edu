@@ -36,50 +36,57 @@ jobs:
               result = []
               for info in zf.infolist():
                   p = PurePosixPath(info.filename)
-                  if p.is_absolute() or ".." in p.parts or not p.parts:
+                  if p.is_absolute() or ".." in p.parts or not p.parts or "\\" in info.filename:
                       raise SystemExit(f"Unsafe archive path rejected: {info.filename}")
-                  if "\\" in info.filename:
-                      raise SystemExit(f"Unsafe path separator rejected: {info.filename}")
                   result.append(info)
               return result
 
           with ZipFile(source) as zf:
-              members = safe_members(zf)
-              # Refuse to overwrite any pre-existing different file.
-              for info in members:
+              source_members = safe_members(zf)
+              # Validate the complete archive before writing anything.
+              for info in source_members:
                   if info.is_dir():
                       continue
                   dest = Path(*PurePosixPath(info.filename).parts)
-                  if dest.exists():
-                      if not dest.is_file() or dest.read_bytes() != zf.read(info):
-                          raise SystemExit(f"Collision with different existing content: {dest}")
-              for info in members:
-                  if info.is_dir():
-                      Path(*PurePosixPath(info.filename).parts).mkdir(parents=True, exist_ok=True)
-                  else:
-                      dest = Path(*PurePosixPath(info.filename).parts)
-                      dest.parent.mkdir(parents=True, exist_ok=True)
-                      if not dest.exists():
-                          dest.write_bytes(zf.read(info))
-          # Keep the full brand-kit extraction byte-for-byte in its own reference folder.
-          with ZipFile(brand) as zf:
-              members = safe_members(zf)
-              root = Path("brand-kit-reference")
-              for info in members:
-                  dest = root.joinpath(*PurePosixPath(info.filename).parts)
+                  if not dest.exists():
+                      continue
+                  if dest.is_file() and dest.read_bytes() == zf.read(info):
+                      continue
+                  # README.md in the repository is only a 7-byte placeholder.
+                  if dest.as_posix() == "README.md" and dest.is_file() and dest.read_bytes() == b"# Edu\n":
+                      continue
+                  raise SystemExit(f"Collision with different existing content: {dest}")
+
+              for info in source_members:
+                  dest = Path(*PurePosixPath(info.filename).parts)
                   if info.is_dir():
                       dest.mkdir(parents=True, exist_ok=True)
                       continue
                   dest.parent.mkdir(parents=True, exist_ok=True)
-                  if dest.exists() and dest.read_bytes() != zf.read(info):
+                  payload = zf.read(info)
+                  if not dest.exists() or dest.read_bytes() != payload:
+                      dest.write_bytes(payload)
+
+          # Retain a byte-identical extraction of every brand-kit file for reference.
+          with ZipFile(brand) as zf:
+              brand_members = safe_members(zf)
+              brand_root = Path("brand-kit-reference")
+              for info in brand_members:
+                  dest = brand_root.joinpath(*PurePosixPath(info.filename).parts)
+                  if info.is_dir():
+                      dest.mkdir(parents=True, exist_ok=True)
+                      continue
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  payload = zf.read(info)
+                  if dest.exists() and dest.read_bytes() != payload:
                       raise SystemExit(f"Brand reference collision: {dest}")
                   if not dest.exists():
-                      dest.write_bytes(zf.read(info))
+                      dest.write_bytes(payload)
 
           print("SOURCE ZIP SHA256:", hashlib.sha256(source.read_bytes()).hexdigest())
           print("BRAND ZIP SHA256:", hashlib.sha256(brand.read_bytes()).hexdigest())
-          print("SOURCE FILES EXTRACTED:", sum(1 for x in members if not x.is_dir()))
-          print("BRAND REFERENCE EXTRACTED:", len([x for x in ZipFile(brand).infolist() if not x.is_dir()]))
+          print("SOURCE FILE ENTRIES:", sum(1 for x in source_members if not x.is_dir()))
+          print("BRAND FILE ENTRIES:", sum(1 for x in brand_members if not x.is_dir()))
           PY
 
       - name: Inspect brand kit specifications
@@ -88,12 +95,10 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          import re
           html = Path("brand-kit-reference/final/EduGabon-brand.html")
           if html.exists():
-              text = html.read_text(encoding="utf-8", errors="replace")
               print("===== BRAND KIT HTML / DESIGN SPEC =====")
-              print(text[:12000])
+              print(html.read_text(encoding="utf-8", errors="replace")[:16000])
           for p in sorted(Path("brand-kit-reference/final").glob("*.svg")):
               print(f"===== SVG {p.name} =====")
               print(p.read_text(encoding="utf-8")[:5000])
@@ -102,8 +107,8 @@ jobs:
               for p in sorted(Path("brand-kit-reference/final").glob("*.png")):
                   with Image.open(p) as im:
                       print(f"IMAGE {p.name}: {im.width}x{im.height} {im.mode}")
-          except Exception as exc:
-              print("Image metadata unavailable:", type(exc).__name__)
+          except ImportError:
+              print("Pillow unavailable; PNG files retained unchanged.")
           PY
 
       - name: Commit exact extractions to work branch
@@ -113,7 +118,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -- .
-          git reset -- node_modules .next 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No extracted files needed committing."
           else
