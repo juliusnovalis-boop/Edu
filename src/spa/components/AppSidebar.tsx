@@ -34,9 +34,7 @@ import {
 import { PERM } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/auth";
-import { LogoMark } from "./Brand";
-import { ThemeSwitcher } from "./themes";
-import { VThemeSwitcher } from "./VThemeSwitcher";
+import { Wordmark } from "./Brand";
 
 type NavItem = { title: string; url: string; icon: LucideIcon; permission?: string };
 
@@ -81,18 +79,8 @@ export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-sidebar-border px-4 py-4">
-        <NavLink to="/dashboard" onClick={onNavigate} className="group flex items-center gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-sm bg-[var(--on-brand)] text-[var(--brand-scrim)] transition group-hover:brightness-105">
-            <LogoMark className="size-7" lines="var(--on-brand)" ribbon="var(--brand-rule)" />
-          </span>
-          <span className="leading-none">
-            <span className="block font-display text-[1.2rem] font-semibold tracking-[-0.015em] text-sidebar-primary-foreground">
-              EduSync&nbsp;Pro
-            </span>
-            <span className="mt-1.5 block text-[9.5px] font-semibold uppercase tracking-[0.26em] text-sidebar-foreground/70">
-              Registre scolaire
-            </span>
-          </span>
+        <NavLink to="/dashboard" onClick={onNavigate} className="group block max-w-full">
+          <Wordmark tone="chalk" className="transition-opacity group-hover:opacity-90" />
         </NavLink>
       </div>
 
@@ -118,15 +106,10 @@ export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="border-t border-sidebar-border px-4 py-3.5">
-        <span className="mb-2 block text-[9.5px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/60">
-          Thème visuel
-        </span>
-        <VThemeSwitcher compact className="mb-3" />
-
-        <span className="mb-2 block text-[9.5px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/60">
-          Palette
-        </span>
-        <ThemeSwitcher className="mb-4" />
+        <div className="mb-4 rounded-md border border-sidebar-border px-3 py-2">
+          <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/65">Identité officielle</span>
+          <span className="mt-1 block text-[11px] font-semibold text-sidebar-foreground">EduGabon · Gestion scolaire</span>
+        </div>
 
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[9.5px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/60">

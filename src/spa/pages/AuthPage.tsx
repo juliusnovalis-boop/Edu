@@ -42,7 +42,7 @@ export default function AuthPage() {
     setLoadingForm(true);
     try {
       await signIn(id, password);
-      toast.success("Bienvenue sur EduSync Pro");
+      toast.success("Bienvenue sur EduGabon");
       navigate("/dashboard", { replace: true });
     } catch (err) {
       toast.error("Connexion impossible", { description: (err as Error).message });

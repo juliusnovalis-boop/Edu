@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="80 210 1090 360" width="1090" height="360" role="img" aria-labelledby="t d">
+  <title id="t">EduGabon — logo monochrome</title>
+  <desc id="d">Version une couleur du logo EduGabon, tout en bleu encre.</desc>
+
+  <g id="symbole" transform="translate(130 224)" fill="#12355B">
+    <polygon id="page-edge" points="8,40 48,8 48,280 8,312"/>
+    <rect id="stem" x="66" y="8" width="52" height="304"/>
+    <rect id="barre-haute" x="118" y="8" width="178" height="54"/>
+    <rect id="barre-basse" x="118" y="258" width="178" height="54"/>
+    <rect id="module-haut" x="144" y="92" width="124" height="50"/>
+    <rect id="module-bas" x="144" y="178" width="124" height="50"/>
+  </g>
+
+  <path id="fleuve" d="M110 384 L470 384 L500 408 L1120 408" fill="none" stroke="#12355B" stroke-width="10" stroke-linejoin="miter" stroke-linecap="round"/>
+  <circle id="point-jaune" cx="1120" cy="408" r="11" fill="#12355B"/>
+
+  <g id="mot-symbole" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#12355B">
+    <text x="500" y="372" font-size="116" font-weight="800" letter-spacing="-3">EduGabon</text>
+    <text x="505" y="452" font-size="28" font-weight="600" letter-spacing="11">GESTION SCOLAIRE</text>
+  </g>
+</svg>

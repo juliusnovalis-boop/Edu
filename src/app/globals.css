@@ -78,398 +78,66 @@
   --shadow-float: 0 2px 0 oklch(0.2 0.02 80 / 0.06), 0 24px 48px -32px oklch(0.2 0.03 80 / 0.85);
 }
 
-/* ---------- Mode clair : papier ---------- */
-:root {
-  --radius: 0.25rem;
-
-  --ink: #1c1a16;
-  --chalk: #1e3d34;
-  --kraft: #e7dfce;
-  --stamp: #c7402a;
-
-  --background: #f3eee4;
-  --foreground: #1c1a16;
-  --card: #fcfaf4;
-  --card-foreground: #1c1a16;
-  --popover: #fcfaf4;
-  --popover-foreground: #1c1a16;
-  --primary: #1e3d34;
-  --primary-foreground: #f4efe3;
-  --secondary: #e7dfce;
-  --secondary-foreground: #26241e;
-  --muted: #ece6d9;
-  --muted-foreground: #6c6559;
-  --accent: #e9e1ce;
-  --accent-foreground: #1e3d34;
-  --destructive: #b4341f;
-  --destructive-foreground: #fbf7ef;
-  --success: #3b6b4c;
-  --success-foreground: #f7f4ea;
-  --warning: #e0b03c;
-  --warning-foreground: #3a2e0b;
-  --info: #2a4b8d;
-  --info-foreground: #f5f1e6;
-  --border: #d8ceb9;
-  --input: #cec3ab;
-  --ring: #c7402a;
-  --chart-1: #c7402a;
-  --chart-2: #1e3d34;
-  --chart-3: #c99a2e;
-  --chart-4: #2a4b8d;
-  --chart-5: #8a7a5e;
-  --sidebar: #16302a;
-  --sidebar-foreground: #e8e0ce;
-  --sidebar-primary: #e2603f;
-  --sidebar-primary-foreground: #f5efe1;
-  --sidebar-accent: #24463c;
-  --sidebar-accent-foreground: #f7f2e6;
-  --sidebar-border: oklch(0.95 0.02 85 / 16%);
-}
-
-/* ---------- Mode sombre : tableau nocturne ---------- */
-.dark {
-  --ink: #ede6d6;
-  --chalk: #d8e0d3;
-  --kraft: #2a2b22;
-  --stamp: #e4644c;
-
-  --background: #171812;
-  --foreground: #ede6d6;
-  --card: #1f2019;
-  --card-foreground: #ede6d6;
-  --popover: #1f2019;
-  --popover-foreground: #ede6d6;
-  --primary: #dfe6d8;
-  --primary-foreground: #171812;
-  --secondary: #2a2b22;
-  --secondary-foreground: #ede6d6;
-  --muted: #26271f;
-  --muted-foreground: #9d9787;
-  --accent: #2d2e24;
-  --accent-foreground: #ede6d6;
-  --destructive: #e4644c;
-  --destructive-foreground: #171812;
-  --success: #6f9c7c;
-  --success-foreground: #13150f;
-  --warning: #e0b03c;
-  --warning-foreground: #171812;
-  --info: #7d9bd4;
-  --info-foreground: #13150f;
-  --border: oklch(0.92 0.02 85 / 16%);
-  --input: oklch(0.92 0.02 85 / 24%);
-  --ring: #e4644c;
-  --chart-1: #e4644c;
-  --chart-2: #8fb39b;
-  --chart-3: #d9b45c;
-  --chart-4: #8ea6dd;
-  --chart-5: #a89b7f;
-  --sidebar: #101a17;
-  --sidebar-foreground: #e8e0ce;
-  --sidebar-primary: #e2603f;
-  --sidebar-primary-foreground: #f5efe1;
-  --sidebar-accent: #1d3830;
-  --sidebar-accent-foreground: #f7f2e6;
-  --sidebar-border: oklch(0.95 0.02 85 / 14%);
-}
-
-/* ══════════════════════════════════════════════════════════════════
- *  SIX THÈMES — six identités, une seule grammaire
- *
- *  Chaque thème redéfinit la totalité des jetons (aucune fuite de
- *  couleur d'un thème à l'autre) plus les variables de marque :
- *  champ photographié, encre posée dessus, filet d'accent, texture de
- *  fond et voile de la barre latérale.
- *  Basculer : document.documentElement.dataset.theme
- * ══════════════════════════════════════════════════════════════════ */
-
-/* ─── 1 · REGISTRE — papier crème, encre, vert tableau, cachet vermillon ─── */
+/* ---------- Identité unique officielle : EduGabon ---------- */
 :root,
 [data-theme="registre"] {
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
-  --brand-field: linear-gradient(163deg, #24463c 0%, #1e3d34 46%, #142923 100%);
-  --on-brand: #f4efe3;
-  --on-brand-dim: #b9c9bc;
-  --brand-accent: #e8836a;
-  --brand-rule: #e2603f;
-  --brand-scrim: #0d1f1a;
-  --sidebar-wash: linear-gradient(rgba(22, 48, 42, 0.87), rgba(18, 38, 33, 0.92)),
-    url("/images/chalkboard.jpg");
-}
+  --radius: 0.375rem;
+  --ink: #12355B;
+  --chalk: #0E8F6E;
+  --kraft: #F7F3EA;
+  --stamp: #F4C542;
 
-/* ─── 2 · TABLEAU — ardoise nocturne, craie, jaune de craie ─── */
-[data-theme="tableau"] {
-  --ink: #e9e7dc;
-  --chalk: #0f1512;
-  --kraft: #1c241f;
-  --stamp: #e8c34a;
-  --background: #101512;
-  --foreground: #e9e7dc;
-  --card: #171d19;
-  --card-foreground: #e9e7dc;
-  --popover: #171d19;
-  --popover-foreground: #e9e7dc;
-  --primary: #e9e7dc;
-  --primary-foreground: #12150f;
-  --secondary: #1f2723;
-  --secondary-foreground: #e9e7dc;
-  --muted: #1c241f;
-  --muted-foreground: #9aa39a;
-  --accent: #232c27;
-  --accent-foreground: #e9e7dc;
-  --destructive: #e2603f;
-  --destructive-foreground: #12150f;
-  --success: #8fbf9b;
-  --success-foreground: #12150f;
-  --warning: #e8c34a;
-  --warning-foreground: #12150f;
-  --info: #8fb3d9;
-  --info-foreground: #12150f;
-  --border: #2b342e;
-  --input: #39433c;
-  --ring: #e8c34a;
-  --chart-1: #e8c34a;
-  --chart-2: #8fbf9b;
-  --chart-3: #d98b5f;
-  --chart-4: #8fb3d9;
-  --chart-5: #9aa39a;
-  --sidebar: #0b0f0d;
-  --sidebar-foreground: #dcd9cc;
-  --sidebar-primary: #e8c34a;
-  --sidebar-primary-foreground: #12150f;
-  --sidebar-accent: #1a221e;
-  --sidebar-accent-foreground: #f2efe4;
-  --sidebar-border: #2b342e;
-  --paper-texture: url("/images/chalkboard.jpg");
-  --paper-blend: soft-light;
-  --brand-field: linear-gradient(163deg, #1a221e 0%, #101512 52%, #0a0d0b 100%);
-  --on-brand: #f2efe4;
-  --on-brand-dim: #a8b0a6;
-  --brand-accent: #e8c34a;
-  --brand-rule: #e8c34a;
-  --brand-scrim: #0a0d0b;
-  --sidebar-wash: linear-gradient(rgba(11, 15, 13, 0.86), rgba(8, 11, 9, 0.93)),
-    url("/images/chalkboard.jpg");
-}
+  --background: #F7F3EA;
+  --foreground: #12355B;
+  --card: #FFFFFF;
+  --card-foreground: #12355B;
+  --popover: #FFFFFF;
+  --popover-foreground: #12355B;
+  --primary: #12355B;
+  --primary-foreground: #F7F3EA;
+  --secondary: #E8EFEA;
+  --secondary-foreground: #12355B;
+  --muted: #F0EDE5;
+  --muted-foreground: #52677D;
+  --accent: #E5F1EC;
+  --accent-foreground: #0E8F6E;
+  --destructive: #B42318;
+  --destructive-foreground: #FFFFFF;
+  --success: #0E8F6E;
+  --success-foreground: #FFFFFF;
+  --warning: #F4C542;
+  --warning-foreground: #12355B;
+  --info: #12355B;
+  --info-foreground: #F7F3EA;
+  --border: rgba(18, 53, 91, 0.16);
+  --input: rgba(18, 53, 91, 0.24);
+  --ring: #0E8F6E;
+  --chart-1: #12355B;
+  --chart-2: #0E8F6E;
+  --chart-3: #F4C542;
+  --chart-4: #52779A;
+  --chart-5: #8A9AA8;
+  --sidebar: #12355B;
+  --sidebar-foreground: #F7F3EA;
+  --sidebar-primary: #F4C542;
+  --sidebar-primary-foreground: #12355B;
+  --sidebar-accent: #1A466F;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgba(247, 243, 234, 0.2);
 
-/* ─── 3 · NUIT — encre de nuit, laiton doré, papier bleuté ─── */
-[data-theme="nuit"] {
-  --ink: #e9e4d6;
-  --chalk: #121a2a;
-  --kraft: #1d2839;
-  --stamp: #c9a227;
-  --background: #0e1420;
-  --foreground: #e9e4d6;
-  --card: #151d2c;
-  --card-foreground: #e9e4d6;
-  --popover: #151d2c;
-  --popover-foreground: #e9e4d6;
-  --primary: #c9a227;
-  --primary-foreground: #0e1420;
-  --secondary: #1d2839;
-  --secondary-foreground: #e9e4d6;
-  --muted: #1a2333;
-  --muted-foreground: #97a0b3;
-  --accent: #22304a;
-  --accent-foreground: #e9e4d6;
-  --destructive: #e2603f;
-  --destructive-foreground: #0e1420;
-  --success: #7fb08a;
-  --success-foreground: #0e1420;
-  --warning: #d9a441;
-  --warning-foreground: #0e1420;
-  --info: #7d9bd4;
-  --info-foreground: #0e1420;
-  --border: #26314a;
-  --input: #33405c;
-  --ring: #c9a227;
-  --chart-1: #c9a227;
-  --chart-2: #7fb08a;
-  --chart-3: #d97a5c;
-  --chart-4: #7d9bd4;
-  --chart-5: #8a93a6;
-  --sidebar: #0a0f19;
-  --sidebar-foreground: #e9e4d6;
-  --sidebar-primary: #c9a227;
-  --sidebar-primary-foreground: #0e1420;
-  --sidebar-accent: #162033;
-  --sidebar-accent-foreground: #f2ecdd;
-  --sidebar-border: #26314a;
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: overlay;
-  --brand-field: linear-gradient(163deg, #1b2740 0%, #131c2e 50%, #0b111c 100%);
-  --on-brand: #f2ecdd;
-  --on-brand-dim: #9aa6bd;
-  --brand-accent: #e0bd63;
-  --brand-rule: #c9a227;
-  --brand-scrim: #0b111c;
-  --sidebar-wash: linear-gradient(rgba(10, 15, 25, 0.88), rgba(8, 12, 20, 0.94)),
-    url("/images/paper-texture.jpg");
-}
+  --font-archivo: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-fraunces: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-jetbrains: ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-/* ─── 4 · KRAFT — sable chaud, noix de terre, vert olive ─── */
-[data-theme="kraft"] {
-  --ink: #33261b;
-  --chalk: #7a4a24;
-  --kraft: #e8d6b8;
-  --stamp: #2f6f5e;
-  --background: #f2e7d5;
-  --foreground: #33261b;
-  --card: #fdf8ee;
-  --card-foreground: #33261b;
-  --popover: #fdf8ee;
-  --popover-foreground: #33261b;
-  --primary: #7a4a24;
-  --primary-foreground: #fdf8ee;
-  --secondary: #ecdcbe;
-  --secondary-foreground: #3d2e20;
-  --muted: #efe3cd;
-  --muted-foreground: #7d6b54;
-  --accent: #e9dabb;
-  --accent-foreground: #5c3d1f;
-  --destructive: #a8341f;
-  --destructive-foreground: #fdf8ee;
-  --success: #4f7a3f;
-  --success-foreground: #fdf8ee;
-  --warning: #c98a17;
-  --warning-foreground: #33261b;
-  --info: #2f6f5e;
-  --info-foreground: #fdf8ee;
-  --border: #ddc9a8;
-  --input: #d3bc97;
-  --ring: #2f6f5e;
-  --chart-1: #2f6f5e;
-  --chart-2: #7a4a24;
-  --chart-3: #c98a17;
-  --chart-4: #a8341f;
-  --chart-5: #8a7a5e;
-  --sidebar: #3b2a1b;
-  --sidebar-foreground: #f0e4d0;
-  --sidebar-primary: #e0a83c;
-  --sidebar-primary-foreground: #2b1d10;
-  --sidebar-accent: #4d3826;
-  --sidebar-accent-foreground: #fdf6e9;
-  --sidebar-border: #5a452f;
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
-  --brand-field: linear-gradient(163deg, #8a5a2e 0%, #7a4a24 46%, #5b3517 100%);
-  --on-brand: #fdf6e9;
-  --on-brand-dim: #e6d3b6;
-  --brand-accent: #f0c76a;
-  --brand-rule: #e0a83c;
-  --brand-scrim: #4a2c14;
-  --sidebar-wash: linear-gradient(rgba(59, 42, 27, 0.88), rgba(45, 31, 19, 0.93)),
-    url("/images/paper-texture.jpg");
-}
-
-/* ─── 5 · MINISTÈRE — bleu administratif, blanc cassé, sceau rouge ─── */
-[data-theme="bleu"] {
-  --ink: #101828;
-  --chalk: #1b3f8f;
-  --kraft: #dde3ee;
-  --stamp: #c1121f;
-  --background: #eef1f6;
-  --foreground: #101828;
-  --card: #ffffff;
-  --card-foreground: #101828;
-  --popover: #ffffff;
-  --popover-foreground: #101828;
-  --primary: #1b3f8f;
-  --primary-foreground: #ffffff;
-  --secondary: #dfe5f0;
-  --secondary-foreground: #1b2a4a;
-  --muted: #e6eaf2;
-  --muted-foreground: #5c6678;
-  --accent: #e2e8f3;
-  --accent-foreground: #1b3f8f;
-  --destructive: #c1121f;
-  --destructive-foreground: #ffffff;
-  --success: #2f7d5a;
-  --success-foreground: #ffffff;
-  --warning: #c98a17;
-  --warning-foreground: #101828;
-  --info: #1b3f8f;
-  --info-foreground: #ffffff;
-  --border: #ccd4e2;
-  --input: #b9c4d6;
-  --ring: #c1121f;
-  --chart-1: #c1121f;
-  --chart-2: #1b3f8f;
-  --chart-3: #2f7d5a;
-  --chart-4: #5c7fb8;
-  --chart-5: #8a94a6;
-  --sidebar: #0f2557;
-  --sidebar-foreground: #e6ebf6;
-  --sidebar-primary: #e8b93a;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1b3a75;
-  --sidebar-accent-foreground: #f2f5fb;
-  --sidebar-border: #2b4a86;
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
-  --brand-field: linear-gradient(163deg, #1e4aa3 0%, #1b3f8f 46%, #122c68 100%);
-  --on-brand: #f4f7fd;
-  --on-brand-dim: #b9c8e6;
-  --brand-accent: #f0c76a;
-  --brand-rule: #e8b93a;
-  --brand-scrim: #122c68;
-  --sidebar-wash: linear-gradient(rgba(15, 37, 87, 0.88), rgba(12, 30, 72, 0.93)),
-    url("/images/paper-texture.jpg");
-}
-
-/* ─── 6 · SANGUINE — papier rosé, encre rouge, or en filets ─── */
-[data-theme="sanguine"] {
-  --ink: #2b1a17;
-  --chalk: #8c1d18;
-  --kraft: #f0d9d0;
-  --stamp: #b02a1f;
-  --background: #f9efe9;
-  --foreground: #2b1a17;
-  --card: #fffaf6;
-  --card-foreground: #2b1a17;
-  --popover: #fffaf6;
-  --popover-foreground: #2b1a17;
-  --primary: #8c1d18;
-  --primary-foreground: #fff8f4;
-  --secondary: #f4ded4;
-  --secondary-foreground: #3d221d;
-  --muted: #f6e6de;
-  --muted-foreground: #8a6a61;
-  --accent: #f2ddd3;
-  --accent-foreground: #8c1d18;
-  --destructive: #b02a1f;
-  --destructive-foreground: #fff8f4;
-  --success: #4f7a53;
-  --success-foreground: #fff8f4;
-  --warning: #c98a17;
-  --warning-foreground: #2b1a17;
-  --info: #2a4b8d;
-  --info-foreground: #fff8f4;
-  --border: #e8d0c5;
-  --input: #dcc0b3;
-  --ring: #b02a1f;
-  --chart-1: #b02a1f;
-  --chart-2: #8c1d18;
-  --chart-3: #c98a17;
-  --chart-4: #2a4b8d;
-  --chart-5: #a8806f;
-  --sidebar: #4a1512;
-  --sidebar-foreground: #f6e3db;
-  --sidebar-primary: #f0c76a;
-  --sidebar-primary-foreground: #fdf3ee;
-  --sidebar-accent: #5e221d;
-  --sidebar-accent-foreground: #fdf3ee;
-  --sidebar-border: #6b2b25;
-  --paper-texture: url("/images/paper-texture.jpg");
-  --paper-blend: multiply;
-  --brand-field: linear-gradient(163deg, #a3322a 0%, #8c1d18 46%, #5f130f 100%);
-  --on-brand: #fdf3ee;
-  --on-brand-dim: #e8c3b8;
-  --brand-accent: #f0c76a;
-  --brand-rule: #f0c76a;
-  --brand-scrim: #5f130f;
-  --sidebar-wash: linear-gradient(rgba(74, 21, 18, 0.88), rgba(58, 15, 13, 0.93)),
-    url("/images/paper-texture.jpg");
+  --paper-texture: none;
+  --paper-blend: normal;
+  --brand-field: #12355B;
+  --on-brand: #F7F3EA;
+  --on-brand-dim: rgba(247, 243, 234, 0.82);
+  --brand-accent: #F4C542;
+  --brand-rule: #F4C542;
+  --brand-scrim: #12355B;
+  --sidebar-wash: #12355B;
 }
 
 /* ---------- Base ---------- */
@@ -500,7 +168,7 @@
   h2,
   h3,
   h4 {
-    font-family: var(--font-fraunces), Georgia, "Times New Roman", serif;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
     letter-spacing: -0.015em;
     font-weight: 600;
     font-variation-settings: "opsz" 40;
@@ -531,7 +199,7 @@
 
 /** Champ de tableau vert (marque de l'identité) */
 @utility gradient-primary {
-  background-image: var(--brand-field);
+  background-color: var(--brand-field); background-image: none;
 }
 
 /** Sur-titre administratif : petites capitales espacées */
