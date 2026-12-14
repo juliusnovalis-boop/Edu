@@ -53,7 +53,7 @@ jobs:
                   if dest.is_file() and dest.read_bytes() == zf.read(info):
                       continue
                   # README.md in the repository is only a 7-byte placeholder.
-                  if dest.as_posix() == "README.md" and dest.is_file() and dest.read_bytes() == b"# Edu\n":
+                  if dest.as_posix() == "README.md" and dest.is_file() and dest.read_bytes() in (b"# Edu\n", b"# Edu\n\n"):
                       continue
                   raise SystemExit(f"Collision with different existing content: {dest}")
 
