@@ -20,7 +20,7 @@
     "preview:arena": "node scripts/start-arena-preview.mjs"
   },
   "dependencies": {
-    "@capacitor/cli": "^8.6.2",
+    "@capacitor/cli": "^9.2.0",
     "@capacitor/core": "^8.6.2",
     "@tanstack/react-query": "^5.108.3",
     "@types/qrcode": "^1.5.6",
