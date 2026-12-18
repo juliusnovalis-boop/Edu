@@ -73,14 +73,23 @@ const ENV_VALUES: readonly string[] = ["demo", "production"];
  * Charge et valide la configuration. **Pur** (testable sans base) :
  * aucune connexion, aucun effet de bord. Lève `ConfigError` en cas de
  * valeur absente, invalide ou dangereuse.
+ *
+ * Phase 1D.5.2-D : APP_ENV est OBLIGATOIRE et ne peut plus être deviné
+ * implicitement. Le repli automatique sur « demo » a été supprimé pour
+ * garantir que la commande `npm start` (production) ne démarre jamais
+ * silencieusement en mode démonstration. L'environnement Arena injecte
+ * APP_ENV=demo dans le processus enfant via `npm run preview:arena`
+ * (scripts/start-arena-preview.mjs) — jamais par un fichier de config
+ * chargé globalement.
  */
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
-  let raw = (env.APP_ENV ?? "").trim().toLowerCase();
+  const raw = (env.APP_ENV ?? "").trim().toLowerCase();
   if (!raw) {
-    // Repli sandbox / preview : sans APP_ENV explicite, on considère qu'il
-    // s'agit d'un aperçu local et on applique APP_ENV=demo automatiquement.
-    raw = "demo";
-    env.APP_ENV = "demo";
+    throw new ConfigError(
+      "APP_ENV_MISSING",
+      "APP_ENV manquant. Valeurs acceptées : demo | production. " +
+        "Pour le Preview Arena, utilisez `npm run preview:arena`.",
+    );
   }
   if (!ENV_VALUES.includes(raw)) {
     throw new ConfigError(

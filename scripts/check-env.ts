@@ -1,5 +1,5 @@
 /**
- * Pré-vol de configuration — EduGabon (phase 1D.3).
+ * Pré-vol de configuration — EduGabon (phase 1D.5.2-D).
  *
  * Exécution AVANT le démarrage du serveur :
  *   node --experimental-strip-types scripts/check-env.ts
@@ -14,6 +14,14 @@
  *
  * Code de sortie : 0 = configuration valide, 2 = configuration invalide,
  * 3 = cible PostgreSQL incohérente.
+ *
+ * Phase 1D.5.2-D : suppression du repli implicite APP_ENV=demo.
+ * APP_ENV doit être fourni explicitement :
+ *   • via l'environnement du processus (injecté par start-arena-preview.mjs
+ *     pour le Preview Arena, ou par la plateforme de déploiement) ;
+ *   • ou via .env.local / .env (fichiers lus ici, sans écraser le process.env
+ *     déjà défini, et sans jamais supposer une valeur par défaut).
+ * Sans APP_ENV valide → exit(2). Pas de démarrage silencieux en mode demo.
  */
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
@@ -22,14 +30,8 @@ import { ConfigError, describeTarget, loadConfig, verifyDatabaseTarget } from ".
 /**
  * Charge les fichiers d'environnement dans l'ordre de priorité de Next.js
  * (`.env.local` prime sur `.env`), SANS écraser une variable déjà présente
- * dans l'environnement du processus.
- *
- * APP_ENV : l'aperçu local est TOUJOURS une instance de DÉMONSTRATION.
- * La plateforme d'exécution réécrit périodiquement .env et .env.local
- * (seuls les secrets d'infrastructure y sont conservés) : sans ce repli,
- * l'aperçu ne démarre jamais. APP_ENV reste REFUSÉ s'il est présent mais
- * invalide, et la PRODUCTION exige SESSION_SECRET — aucun environnement
- * d'exécution officiel ne repose sur ce repli.
+ * dans l'environnement du processus (ce que `start-arena-preview.mjs` a déjà
+ * posé dans le processus enfant, notamment APP_ENV=demo).
  */
 function loadDotEnv(): void {
   const localFiles = [".env.local", ".env"];
@@ -39,23 +41,19 @@ function loadDotEnv(): void {
       for (const line of text.split("\n")) {
         const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
         if (!m) continue;
-        const raw = m[2].replace(/^["']|["']$/g, "");
+        const raw = m[2].replace(/^[\"']|[\"']$/g, "");
         if (process.env[m[1]] === undefined) process.env[m[1]] = raw;
       }
     } catch {
       /* fichier absent : la configuration peut venir de l'environnement du déploiement */
     }
   }
-  // Repli sandbox / preview : si APP_ENV n'est toujours pas défini après
-  // lecture des fichiers .env, on considère qu'il s'agit d'un aperçu local
-  // (sandbox managé) et on applique APP_ENV=demo automatiquement.
-  if (!process.env.APP_ENV) {
-    process.env.APP_ENV = "demo";
-  }
   /*
    * NB : ce script est exécuté par `prestart`, il partage donc le
-   * process.env du serveur `next start` qui suit — aucune variable
-   * supplémentaire n'est à exporter ici.
+   * process.env du serveur `next start` qui suit.
+   * APP_ENV doit être défini dans le process.env de l'appelant (.env.local,
+   * injection par start-arena-preview.mjs, ou variable de déploiement).
+   * AUCUN repli implicite sur « demo » : l'absence de APP_ENV est une erreur.
    */
 }
 
