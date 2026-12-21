@@ -5,12 +5,20 @@ import { IdCard, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, SectionCard, StatCard } from "../components/ui-kit";
 import { Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
+import { useAuth } from "../lib/auth";
 import { useRows } from "../lib/data";
-import { fullName, type SchoolClass, type Student } from "../lib/types";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
+import { fullName, type Establishment, type SchoolClass, type Student } from "../lib/types";
+
+type BatchTokenMap = Record<string, { id: string; token: string; school_year: string | null; verify_path: string }>;
 
 export default function StudentCardsPage() {
+  const { authedFetch, session } = useAuth();
+  const { yearName } = useActiveSchoolYear();
   const students = useRows<Student>("students", { order: "last_name", ascending: true });
   const classes = useRows<SchoolClass>("classes", { order: "name", ascending: true });
+  const establishments = useRows<Establishment>("establishments");
+  const activeSchool = (establishments.data ?? []).find((e) => e.id === session?.schoolId) ?? (establishments.data ?? [])[0];
   const [classId, setClassId] = useState("");
   const [generating, setGenerating] = useState(false);
 
@@ -21,6 +29,18 @@ export default function StudentCardsPage() {
     if (!classStudents.length) return toast.error("Aucun élève dans cette classe");
     setGenerating(true);
     try {
+      // Phase 3B (B-04) : émission serveur de jetons opaques CSPRNG persistés —
+      // aucune donnée JSON brute ni PII encodée dans le QR Code des cartes imprimées.
+      const res = await authedFetch("/api/qr/codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "batch_students", type: "student", class_id: activeClass }),
+      });
+      const data = (await res.json()) as { tokens?: BatchTokenMap; school_year?: string | null; error?: string };
+      if (!res.ok || !data.tokens) {
+        throw new Error(data.error ?? "Impossible de générer les jetons QR sécurisés");
+      }
+
       const pdf = new jsPDF({ unit: "mm", format: "a4" });
       const pageW = pdf.internal.pageSize.getWidth();
       let x = 10, y = 10;
@@ -29,28 +49,40 @@ export default function StudentCardsPage() {
       for (const s of classStudents) {
         const name = fullName(s);
         const cls = (classes.data ?? []).find((c) => c.id === s.class_id);
-        const qrContent = JSON.stringify({ type: "student", id: s.id, name, matricule: s.matricule });
-        const qrDataUrl = await QRCode.toDataURL(qrContent, { width: 200, margin: 1 });
+        const issued = data.tokens[s.id];
+        if (!issued?.verify_path) continue;
+        const qrContent = `${window.location.origin}${issued.verify_path}`;
+        const qrDataUrl = await QRCode.toDataURL(qrContent, {
+          width: 300,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#12355B", light: "#FFFFFF" },
+        });
 
         const cardW = 85, cardH = 54;
         if (x + cardW > pageW - 10) { x = 10; y += cardH + 5; }
         if (y + cardH > 287) { pdf.addPage(); x = 10; y = 10; }
 
+        const schoolLabel = activeSchool?.name
+          ? `${activeSchool.name}${activeSchool.city ? ` — ${activeSchool.city}` : ""}`
+          : "EduGabon — Établissement";
+        const yearLabel = issued.school_year || data.school_year || yearName || activeSchool?.school_year || "Non définie";
+
         pdf.setFillColor(255, 255, 255);
         pdf.roundedRect(x, y, cardW, cardH, 3, 3, "F");
-        pdf.setDrawColor(117, 80, 236);
+        pdf.setDrawColor(18, 53, 91);
         pdf.setLineWidth(0.5);
         pdf.roundedRect(x, y, cardW, cardH, 3, 3, "S");
 
-        pdf.setFillColor(117, 80, 236);
+        pdf.setFillColor(18, 53, 91);
         pdf.roundedRect(x, y, cardW, 10, 3, 3, "F");
         pdf.rect(x, y + 7, cardW, 3, "F");
         pdf.setTextColor(255, 255, 255);
         pdf.setFontSize(8);
         pdf.setFont("helvetica", "bold");
-        pdf.text("EDUSYNC PRO — CARTE SCOLAIRE", x + cardW / 2, y + 6.5, { align: "center" });
+        pdf.text("EDUGABON — CARTE SCOLAIRE", x + cardW / 2, y + 6.5, { align: "center" });
 
-        pdf.setTextColor(19, 19, 28);
+        pdf.setTextColor(18, 53, 91);
         pdf.setFontSize(9);
         pdf.setFont("helvetica", "bold");
         const nameLines = pdf.splitTextToSize(name, 45) as string[];
@@ -59,21 +91,22 @@ export default function StudentCardsPage() {
         pdf.setFontSize(7);
         pdf.text(`Classe: ${cls?.name ?? "—"}`, x + 4, y + 26);
         pdf.text(`Matricule: ${s.matricule ?? "—"}`, x + 4, y + 31);
-        pdf.text("Année: 2025-2026", x + 4, y + 36);
+        pdf.text(`Année: ${yearLabel}`, x + 4, y + 36);
         pdf.text(`Genre: ${s.gender === "F" ? "Féminin" : "Masculin"}`, x + 4, y + 41);
 
-        pdf.addImage(qrDataUrl, "PNG", x + cardW - 28, y + 16, 22, 22);
+        // Taille 23x23mm + correction d'erreur M → lecture fiable après impression
+        pdf.addImage(qrDataUrl, "PNG", x + cardW - 28, y + 15, 23, 23);
 
         pdf.setFontSize(5);
-        pdf.setTextColor(150, 150, 150);
-        pdf.text("Lycée National Léon Mba — Libreville", x + cardW / 2, y + cardH - 3, { align: "center" });
+        pdf.setTextColor(91, 107, 132);
+        pdf.text(schoolLabel, x + cardW / 2, y + cardH - 3, { align: "center" });
 
         x += cardW + 5;
         count++;
       }
 
       pdf.save(`cartes-scolaires-${(classes.data ?? []).find((c) => c.id === activeClass)?.name ?? "classe"}.pdf`);
-      toast.success(`${count} carte(s) générée(s)`, { description: "PDF téléchargé" });
+      toast.success(`${count} carte(s) générée(s)`, { description: "QR Codes opaques vérifiables inclus" });
     } catch (e) {
       toast.error("Erreur", { description: (e as Error).message });
     } finally {
@@ -83,7 +116,7 @@ export default function StudentCardsPage() {
 
   return (
     <div className="mx-auto max-w-[1000px]">
-      <PageHeader title="Cartes scolaires" subtitle="Générez les cartes d'identité scolaires avec QR Code pour toute une classe."
+      <PageHeader title="Cartes scolaires" subtitle="Générez les cartes d'identité scolaires avec QR Code opaque vérifiable."
         action={<Button onClick={generateBatch} disabled={generating}>{generating ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />} Générer le lot PDF</Button>} />
       <div className="mb-6 grid gap-5 sm:grid-cols-3">
         <StatCard label="Élèves dans la classe" value={classStudents.length} icon={IdCard} tone="violet" />

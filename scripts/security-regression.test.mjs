@@ -523,4 +523,361 @@ test("F-16 : .env non suivi par git et ignoré (aucun secret dans le dépôt)", 
   assert.deepEqual(tracked, [], `fichiers .env encore suivis par git : ${tracked.join(", ")}`);
 });
 
+test("LOT1 ANO-02/ANO-04 : messages bulk interdit, recipient_type strict, sender_name forcé serveur", () => {
+  const src = read("src/app/api/data/[table]/route.ts");
+  assert.match(src, /if \(isBulk\)[\s\S]{0,120}if \(t === "messages"\)/, "bulk refusé pour messages");
+  assert.match(src, /ALLOWED_RECIPIENT_TYPES = new Set\(\["student", "teacher", "parent"\]\)/, "liste blanche recipient_type");
+  assert.match(src, /if \(!ALLOWED_RECIPIENT_TYPES\.has\(recipientType\)\)/, "rejet recipient_type arbitraire");
+  assert.match(src, /const verifiedSender = String\(u\[0\]\?\.full_name/, "sender_name résolu depuis la session serveur");
+  assert.match(src, /sender_name: verifiedSender, status: "unread"/, "sender_name et status forcés serveur");
+});
+
+test("LOT1 ANO-06 : students/directory valide l'existence et le school_id de class_id", () => {
+  const src = read("src/app/api/students/directory/route.ts");
+  assert.match(src, /from\(classes\)/, "vérification existence de la classe");
+  assert.match(src, /cls\.school_id !== targetSchoolId/, "contrôle isolation school_id de class_id");
+  assert.match(src, /db\.transaction\(async \(tx\)/, "vérification et création transactionnelles");
+});
+
+test("LOT1 ANO-15 : documents/generate autorise parent lié multi-écoles et bloque class_id arbitraire", () => {
+  const src = read("src/app/api/documents/generate/route.ts");
+  assert.match(src, /if \(isParent\)[\s\S]{0,420}parentStudentLinks/, "vérification du lien parent avant school_id");
+  assert.match(src, /if \(!student && class_id\)[\s\S]{0,160}if \(isStudent \|\| isParent\)/, "class_id seul refusé pour STUDENT et PARENT");
+  assert.match(src, /authorizedStudentSchoolId/, "établissement et année dérivés de l'élève autorisé");
+});
+
+test("LOT1 ANO-22 : QR expires_at vérifié, core/status minimal, limit audit validé", () => {
+  const scan = read("src/app/api/qr/attendance/scan/route.ts");
+  assert.match(scan, /if \(qr\.expires_at\)/, "contrôle d'expiration qr_codes.expires_at");
+  const status = read("src/app/api/core/status/route.ts");
+  assert.doesNotMatch(status, /failing-demo|failingDemoModule/, "module fictif défaillant supprimé");
+  assert.doesNotMatch(status, /eventTrace|providers\.all/, "détails internes non exposés publiquement");
+  const audit = read("src/app/api/audit/route.ts");
+  assert.match(audit, /\/\\d\+\$|\^\\d\+\$/, "validation stricte entier limit");
+  assert.match(audit, /parsedLimit < 1 \|\| parsedLimit > 500/, "bornes 1..500 appliquées");
+});
+
+test("LOT2 ANO-05/ANO-17 : établissement obligatoire pour ADMIN, cohérence fiches & register sans legacy", () => {
+  const users = read("src/app/api/auth/users/route.ts");
+  assert.match(users, /if \(!requestedSchoolId\)[\s\S]{0,260}ROLES\.ADMIN/, "school_id obligatoire à la création ADMIN");
+  assert.match(users, /if \(effectiveRole === ROLES\.ADMIN && !nextSchoolId\)/, "ADMIN ne peut pas devenir sans établissement");
+  assert.match(users, /mismatchedStudent/, "conflit détecté si fiche élève incohérente");
+  assert.match(users, /mismatchedTeacher/, "conflit détecté si fiche enseignant incohérente");
+  assert.match(users, /mismatchedLink/, "conflit détecté si lien parent-enfant incohérent");
+
+  const register = read("src/app/api/auth/register/route.ts");
+  assert.doesNotMatch(register, /school_id:\s*"est-libreville"/, "établissement legacy est-libreville supprimé");
+  assert.match(register, /establishmentExists\(targetSchoolId\)/, "vérification existence établissement à l'inscription");
+});
+
+test("LOT2 ANO-09 : politique mot de passe 8-128, route self-service & confirmation RESET_DEMO", () => {
+  const settings = read("src/spa/pages/SettingsPage.tsx");
+  assert.match(settings, /PASSWORD_MIN_LENGTH = 8/, "min mot de passe aligné à 8");
+  assert.match(settings, /PASSWORD_MAX_LENGTH = 128/, "max mot de passe aligné à 128");
+  assert.doesNotMatch(settings, /pwd\.length < 6 \|\| pwd\.length > 32/, "ancien contrôle 6-32 supprimé");
+  assert.match(settings, /\/api\/seed\?reset=1&confirm=RESET_DEMO/, "confirm=RESET_DEMO envoyé après confirmation");
+  assert.match(settings, /if \(canConfigureAi\)/, "fetch /api/settings protégé par permission");
+  assert.match(settings, /if \(canReadAudit && isAdmin\)/, "fetch /api/ai/catalog protégé par rôle/permission");
+
+  const pwdRoute = read("src/app/api/auth/password/route.ts");
+  assert.match(pwdRoute, /verifyPassword\(current/, "vérification du mot de passe actuel");
+  assert.match(pwdRoute, /satisfiesPasswordPolicy\(next\)/, "politique 8-128 appliquée côté serveur");
+  assert.match(pwdRoute, /hashPassword\(next\)/, "hachage scrypt");
+  assert.match(pwdRoute, /revokeUserSessions\(/, "rotation de session après changement");
+});
+
+test("LOT2 ANO-12 : actions CRUD masquées selon les permissions RBAC", () => {
+  const crud = read("src/spa/components/CrudPage.tsx");
+  assert.match(crud, /TABLE_WRITE_PERMISSION/, "mapping RBAC côté UI présent");
+  assert.match(crud, /\{canEdit && \(/, "bouton modifier conditionné");
+  assert.match(crud, /\{canDelete && \(/, "bouton supprimer conditionné");
+  assert.match(crud, /students:\s*null/, "students interdit en écriture générique");
+  assert.match(crud, /teachers:\s*null/, "teachers interdit en écriture générique");
+
+  const imp = read("src/spa/components/ImportExport.tsx");
+  assert.match(imp, /\{canImport && \(/, "import CSV conditionné à la permission d'écriture");
+});
+
+test("LOT2 ANO-16 : les 6 appels fetch bruts de Knowledge/BookViewer/Tools utilisent apiFetch", () => {
+  for (const file of [
+    "src/spa/pages/KnowledgePage.tsx",
+    "src/spa/pages/ToolsPage.tsx",
+    "src/spa/components/KnowledgeBookViewer.tsx",
+  ]) {
+    const src = read(file);
+    assert.doesNotMatch(src, /(?<!api)fetch\s*\(\s*["'`]\/api\//, `${file} : aucun fetch brut vers /api/`);
+    assert.match(src, /apiFetch\(/, `${file} : utilise apiFetch`);
+  }
+});
+
+test("LOT3 ANO-01 : filtrage SQL par rôle avant LIMIT/OFFSET et pagination stable", () => {
+  const data = read("src/lib/server/data.ts");
+  assert.match(data, /export async function buildActorSqlFilter\(/, "buildActorSqlFilter présent");
+  assert.match(data, /\.offset\(safeOffset\)/, "OFFSET appliqué en SQL");
+  assert.match(data, /extraWhere/, "filtre SQL par rôle transmis à listRows");
+  const route = read("src/app/api/data/[table]/route.ts");
+  assert.match(route, /buildActorSqlFilter\(t, actor, requestedSchool\)/, "filtrage SQL invoqué avant listRows");
+  assert.match(route, /X-Pagination-Has-More/, "en-tête hasMore de pagination explicite");
+  assert.match(route, /MAX_LIST_LIMIT = 500/, "plafond dur de sécurité conservé");
+});
+
+test("LOT3 ANO-03 : routes dédiées PUT/DELETE logique pour élèves et enseignants", () => {
+  const stu = read("src/app/api/students/directory/route.ts");
+  assert.match(stu, /export async function PUT\(/, "students/directory PUT présent");
+  assert.match(stu, /export async function DELETE\(/, "students/directory DELETE logique présent");
+  assert.match(stu, /logical_delete:\s*true/, "désactivation logique élève");
+  const tch = read("src/app/api/teachers/directory/route.ts");
+  assert.match(tch, /export async function PUT\(/, "teachers/directory PUT présent");
+  assert.match(tch, /export async function DELETE\(/, "teachers/directory DELETE logique présent");
+  assert.match(tch, /status:\s*"inactif"/, "désactivation logique enseignant");
+  const generic = read("src/app/api/data/[table]/[id]/route.ts");
+  assert.match(generic, /table === "students" \|\| table === "teachers"/, "politique générique toujours verrouillée");
+});
+
+test("LOT3 ANO-11/ANO-14 : erreurs API affichées et TeacherAssignmentsModal vérifie res.ok", () => {
+  for (const file of [
+    "src/spa/components/CrudPage.tsx",
+    "src/spa/pages/RankingPage.tsx",
+    "src/spa/pages/ReportsPage.tsx",
+    "src/spa/pages/TimetablePage.tsx",
+    "src/spa/pages/DocumentsPage.tsx",
+  ]) {
+    const src = read(file);
+    assert.match(src, /isError/, `${file} distingue l'erreur de la liste vide`);
+    assert.match(src, /Réessayer/, `${file} propose un bouton de réessai`);
+  }
+  const modal = read("src/spa/components/TeacherAssignmentsModal.tsx");
+  assert.match(modal, /fetchJsonChecked/, "vérification res.ok sur toutes les requêtes");
+  assert.match(modal, /isError/, "affichage des erreurs dans TeacherAssignmentsModal");
+});
+
+test("LOT3 ANO-19 : résolution dynamique de l'année scolaire active", () => {
+  const hook = read("src/spa/lib/useActiveSchoolYear.ts");
+  assert.match(hook, /y\.status === "ACTIVE" && y\.school_id === schoolId/, "priorité année active par établissement");
+  const ranking = read("src/spa/pages/RankingPage.tsx");
+  assert.doesNotMatch(ranking, /SCHOOL_YEAR/, "RankingPage n'utilise plus SCHOOL_YEAR en dur");
+  const intake = read("src/spa/pages/IntakePage.tsx");
+  assert.doesNotMatch(intake, /school_year:\s*"2026-2027"/, "IntakePage n'impose plus 2026-2027");
+  const sidebar = read("src/spa/components/AppSidebar.tsx");
+  assert.doesNotMatch(sidebar, /2026—2027/, "AppSidebar n'affiche plus 2026—2027 en dur");
+});
+
+test("LOT4 ANO-07 : AttendancePage vérifie res.ok, gère les échecs partiels et préserve les saisies", () => {
+  const src = read("src/spa/pages/AttendancePage.tsx");
+  assert.match(src, /if \(!res\.ok\)/, "vérification explicite de res.ok sur chaque PUT/POST");
+  assert.match(src, /savedIds\.includes|for \(const id of savedIds\) delete next\[id\]/, "ne retire que les lignes réellement enregistrées");
+  assert.match(src, /failures\.length === 0/, "succès affiché uniquement si zéro échec");
+  assert.match(src, /attendance\.manage/, "contrôle RBAC UI attendance.manage");
+  assert.match(src, /Réessayer/, "état d'erreur avec nouvelle tentative");
+});
+
+test("LOT4 ANO-19 : les 8 modules restants réutilisent useActiveSchoolYear sans SCHOOL_YEAR en dur", () => {
+  const pages = [
+    "src/spa/pages/BulletinsPage.tsx",
+    "src/spa/pages/DocumentStudioPage.tsx",
+    "src/spa/pages/PaymentsPage.tsx",
+    "src/spa/pages/StudentCardsPage.tsx",
+    "src/spa/pages/OcrGradesPage.tsx",
+    "src/spa/pages/ClassesPage.tsx",
+    "src/spa/pages/GradesPage.tsx",
+    "src/spa/pages/EstablishmentsPage.tsx",
+  ];
+  for (const file of pages) {
+    const src = read(file);
+    assert.match(src, /useActiveSchoolYear/, `${file} doit réutiliser useActiveSchoolYear`);
+    assert.doesNotMatch(src, /\bSCHOOL_YEAR\b/, `${file} ne doit plus utiliser SCHOOL_YEAR`);
+  }
+  const types = read("src/spa/lib/types.ts");
+  assert.match(types, /export const SCHOOL_YEAR/, "SCHOOL_YEAR conservé dans types.ts");
+});
+
+test("LOT4 ANO-20 : timetable valide horaires/jours et sérialise les conflits classe/enseignant", () => {
+  const helper = read("src/lib/server/timetable.ts");
+  assert.match(helper, /pg_advisory_xact_lock/, "protection transactionnelle anti-course");
+  assert.match(helper, /DAY_LABELS = \["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"\]/, "jours alignés sur DAYS (1..6)");
+  assert.match(helper, /startTime >= endTime/, "validation start_time < end_time");
+  assert.match(helper, /status:\s*409/, "retour HTTP 409 Conflict");
+  assert.match(helper, /ne\(courseSessions\.id, excludeId\)/, "exclusion du cours courant sur PUT");
+  const postRoute = read("src/app/api/data/[table]/route.ts");
+  assert.match(postRoute, /createCourseSessionAtomic/, "POST course_sessions passe par le helper atomique");
+  const putRoute = read("src/app/api/data/[table]/[id]/route.ts");
+  assert.match(putRoute, /updateCourseSessionAtomic/, "PUT course_sessions passe par le helper atomique");
+  const ui = read("src/spa/pages/TimetablePage.tsx");
+  assert.match(ui, /Modifier le cours/, "édition de cours présente dans l'interface");
+  assert.match(ui, /res\.status === 409/, "affichage explicite des conflits 409");
+});
+
+test("LOT4 ANO-23B : OcrGradesPage distingue OCR réel et simulation DEMO avec confirmation", () => {
+  const src = read("src/spa/pages/OcrGradesPage.tsx");
+  assert.match(src, /session\?\.environment === "demo"/, "simulation réservée à l'environnement demo");
+  assert.match(src, /Simuler \(démo\)/, "bouton libellé explicitement démo");
+  assert.match(src, /SIMULATION DE DÉMONSTRATION — Notes fictives/, "bandeau d'avertissement explicite");
+  assert.match(src, /confirmSimOpen/, "confirmation obligatoire avant import simulé");
+  assert.match(src, /grades\.create/, "contrôle RBAC grades.create");
+  assert.match(src, /if \(!r\.ok\)/, "vérification res.ok sur GET /api/ocr");
+});
+
+test("LOT4 ANO-23C : DocumentStudio et DocumentsPage offrent aperçu/téléchargement PDF et archivage structuré", () => {
+  const studio = read("src/spa/pages/DocumentStudioPage.tsx");
+  assert.match(studio, /output\("bloburl"\)/, "aperçu PDF réel via bloburl");
+  assert.match(studio, /data:\s*JSON\.stringify\(currentPayload\)/, "métadonnées structurées persistées dans digital_documents.data");
+  assert.match(studio, /if \(!res\.ok\)/, "archivage vérifié avant confirmation et téléchargement");
+  const lib = read("src/spa/pages/DocumentsPage.tsx");
+  assert.match(lib, /parseOfficialDocPayload/, "reconstruction PDF depuis digital_documents.data");
+  assert.match(lib, /Fichier non archivé — régénérez depuis le Document Studio/, "message honnête pour les anciens documents");
+});
+
+test("LOT5 ANO-21 : dépendance xlsx retirée, parseur CSV/TSV natif et refus explicite .xls/.xlsx/.txt/autres", () => {
+  const pkg = read("package.json");
+  assert.doesNotMatch(pkg, /"xlsx"\s*:/, "xlsx doit être retiré de package.json");
+  const intake = read("src/spa/pages/IntakePage.tsx");
+  assert.doesNotMatch(intake, /from\s+["']xlsx["']/, "aucun import xlsx dans IntakePage");
+  assert.match(intake, /validateDelimitedImportFile/, "validation stricte d'extension avant lecture");
+  assert.match(intake, /decodeAndValidateDelimitedBytes/, "décodage UTF-8 strict et rejet binaire");
+  assert.doesNotMatch(intake, /\.txt/, "les fichiers .txt ne sont plus autorisés dans IntakePage");
+  assert.match(intake, /accept="\.csv,\.tsv,text\/csv,text\/tab-separated-values"/, "attribut accept exact");
+  const valIdx = intake.indexOf("validateDelimitedImportFile(f)");
+  const readIdx = intake.indexOf("f.arrayBuffer()");
+  assert.ok(valIdx > 0 && readIdx > valIdx, "le contrôle d'extension précède toute lecture du fichier");
+  const csv = read("src/spa/lib/csv.ts");
+  assert.match(csv, /Format non pris en charge\. Veuillez convertir votre fichier Excel en CSV UTF-8 ou TSV\./, "message de refus exact");
+  assert.match(csv, /isBinarySignature/, "détection des signatures binaires (Excel renommé / PDF / NUL)");
+  const registry = read("src/spa/lib/tools-registry.ts");
+  assert.match(registry, /dépendance xlsx vulnérable retirée/, "tools-registry documente le retrait de xlsx");
+});
+
+test("LOT5 ANO-19 résiduel : StudentsPage utilise useActiveSchoolYear sans fallback SCHOOL_YEAR", () => {
+  const src = read("src/spa/pages/StudentsPage.tsx");
+  assert.match(src, /useActiveSchoolYear/, "StudentsPage consomme l'année scolaire active");
+  assert.doesNotMatch(src, /\bSCHOOL_YEAR\b/, "plus de fallback SCHOOL_YEAR codé en dur dans StudentsPage");
+  const types = read("src/spa/lib/types.ts");
+  assert.match(types, /export const SCHOOL_YEAR\b/, "export SCHOOL_YEAR préservé dans types.ts");
+});
+
+test("LOT5 ANO-22 résiduel : les 13 routes API ne retournent plus (error as Error).message en réponse HTTP", () => {
+  const routes = [
+    "src/app/api/auth/admin-password/route.ts",
+    "src/app/api/auth/users/route.ts",
+    "src/app/api/students/directory/route.ts",
+    "src/app/api/teachers/directory/route.ts",
+    "src/app/api/data/[table]/route.ts",
+    "src/app/api/data/[table]/[id]/route.ts",
+    "src/app/api/ai/route.ts",
+    "src/app/api/ai/audit/route.ts",
+    "src/app/api/ai/health/route.ts",
+    "src/app/api/ai/usage/route.ts",
+    "src/app/api/ocr/route.ts",
+    "src/app/api/transcribe/route.ts",
+    "src/app/api/seed/route.ts",
+  ];
+  for (const r of routes) {
+    const src = read(r);
+    assert.doesNotMatch(
+      src,
+      /NextResponse\.json\([^)]*\(error as Error\)\.message/,
+      `${r} ne doit pas exposer (error as Error).message`,
+    );
+    assert.match(src, /console\.error\(/, `${r} doit journaliser l'erreur côté serveur`);
+  }
+});
+
+test("LOT5 CSV export : ImportExport neutralise l'injection de formules tableur (CWE-1236)", () => {
+  const csv = read("src/spa/lib/csv.ts");
+  assert.match(csv, /export function sanitizeCsvCell/, "sanitizeCsvCell exportée");
+  assert.match(csv, /export function buildSafeCsv/, "buildSafeCsv exportée");
+  assert.match(csv, /\[=\+\\-@\]/, "détection des préfixes =, +, -, @");
+  const ie = read("src/spa/components/ImportExport.tsx");
+  assert.match(ie, /buildSafeCsv/, "ImportExport utilise buildSafeCsv pour l'export");
+  assert.match(ie, /parseDelimitedText/, "ImportExport utilise parseDelimitedText pour l'import");
+});
+
+test("LOT6A ANO-24 : ImportExport valide extension et signature binaire avant lecture", () => {
+  const ie = read("src/spa/components/ImportExport.tsx");
+  assert.match(ie, /validateDelimitedImportFile/, "validation par liste blanche dans ImportExport");
+  assert.match(ie, /decodeAndValidateDelimitedBytes/, "validation binaire et UTF-8 strict dans ImportExport");
+  assert.doesNotMatch(ie, /file\.text\(\)/, "plus de lecture brute file.text() dans ImportExport");
+  const valIdx = ie.indexOf("validateDelimitedImportFile(file)");
+  const readIdx = ie.indexOf("file.arrayBuffer()");
+  assert.ok(valIdx > 0 && readIdx > valIdx, "contrôle d'extension exécuté avant arrayBuffer()");
+  assert.match(ie, /accept="\.csv,\.tsv,text\/csv,text\/tab-separated-values"/, "attribut accept aligné sur CSV/TSV");
+});
+
+test("LOT6A csvToExcelHtml : neutralise les formules Excel (CWE-1236) et échappe le HTML", () => {
+  const tt = read("src/spa/lib/table-tools.ts");
+  assert.match(tt, /sanitizeCsvCell/, "csvToExcelHtml neutralise les formules via sanitizeCsvCell");
+  assert.match(tt, /escapeHtmlCell/, "csvToExcelHtml échappe le HTML complet");
+  assert.match(tt, /&quot;/, "échappement des guillemets doubles");
+  assert.match(tt, /&#39;/, "échappement des apostrophes");
+  assert.match(tt, /mso-number-format/, "format texte Excel appliqué aux cellules neutralisées");
+  assert.match(tt, /stripUtf8Bom/, "suppression du BOM UTF-8");
+});
+
+test("LOT6A ANO-22 : ai-gateway et tokenin-provider ne propagent pas les messages bruts fournisseur", () => {
+  const gw = read("src/lib/server/ai-gateway.ts");
+  assert.doesNotMatch(gw, /new AiGatewayError\([^)]*err\.message/, "ai-gateway ne propage plus err.message brut");
+  assert.doesNotMatch(gw, /\(err as Error\)\.message\.slice/, "ai-gateway ne propage plus les erreurs Gemini brutes");
+  const tok = read("src/lib/server/providers/tokenin-provider.ts");
+  assert.doesNotMatch(tok, /new TokeninProviderError\([^)]*data\.error\.message/, "tokenin-provider ne propage plus data.error.message");
+  const tools = read("src/app/api/tools/[tool]/route.ts");
+  assert.match(tools, /429/, "codes métier 429 préservés dans tools/[tool]");
+  assert.match(tools, /400/, "codes métier 400 préservés dans tools/[tool]");
+});
+
+test("LOT6A ANO-19 : documents/generate, students/bulk et auth.tsx sans année scolaire codée en dur", () => {
+  const docGen = read("src/app/api/documents/generate/route.ts");
+  assert.doesNotMatch(docGen, /2026-2027/, "aucun fallback 2026-2027 dans documents/generate");
+  assert.match(docGen, /getStrictActiveSchoolYear/, "documents/generate utilise getStrictActiveSchoolYear");
+  assert.doesNotMatch(docGen, /getActiveSchoolYear\(/, "documents/generate n'utilise plus le helper permissif getActiveSchoolYear");
+  const bulk = read("src/app/api/students/bulk/route.ts");
+  assert.doesNotMatch(bulk, /2026-2027/, "aucun fallback 2026-2027 dans students/bulk");
+  assert.match(bulk, /validateActiveSchoolYearForSchool/, "students/bulk valide strictement dans academic_years");
+  assert.doesNotMatch(bulk, /getActiveSchoolYear\(/, "students/bulk n'utilise plus le helper permissif getActiveSchoolYear");
+  const auth = read("src/spa/lib/auth.tsx");
+  assert.doesNotMatch(auth, /school_year:\s*"2025-2026"/, "DEFAULT_ESTABLISHMENT ne simule plus 2025-2026");
+  const types = read("src/spa/lib/types.ts");
+  assert.match(types, /export const SCHOOL_YEAR\b/, "export SCHOOL_YEAR préservé dans types.ts");
+});
+
+test("ANO-19 strict : academic-year.ts interdit tout repli global ou establishments.school_year", () => {
+  const ay = read("src/lib/server/academic-year.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  assert.doesNotMatch(ay, /\bestablishments\b/, "aucun repli vers establishments.school_year dans le code");
+  assert.doesNotMatch(ay, /isNull\(academicYears\.school_id\)/, "aucun repli vers une année globale school_id IS NULL");
+  assert.match(ay, /status,\s*"ACTIVE"/, "filtre strict sur status ACTIVE");
+  assert.match(ay, /status:\s*409/, "HTTP 409 pour année fermée ou inactive");
+  assert.match(ay, /status:\s*403/, "HTTP 403 pour année d'un autre établissement");
+  assert.match(ay, /status:\s*400/, "HTTP 400 pour année absente ou inexistante");
+  const qr = read("src/lib/server/qr.ts");
+  assert.match(qr, /export async function getActiveSchoolYear/, "getActiveSchoolYear QR laissé intact");
+});
+
+test("ANO-19 strict : students/bulk verrouille les 4 modes d'écriture, SUPER_ADMIN et previous_school_year", () => {
+  const bulk = read("src/app/api/students/bulk/route.ts");
+  for (const m of ["reconcile_apply", "import", "promote_apply", "promote"]) {
+    assert.match(bulk, new RegExp(`mode === "${m}"`), `mode ${m} inclus dans requiresSchoolYear`);
+  }
+  assert.match(bulk, /Établissement cible requis/, "SUPER_ADMIN sans établissement cible refusé (400)");
+  assert.match(bulk, /Établissement cible non autorisé/, "ADMIN ciblant une autre école refusé (403)");
+  assert.match(bulk, /previous_school_year:\s*previousSchoolYear/, "previous_school_year ne recopie plus schoolYear");
+  assert.match(bulk, /studentYear !== schoolYear/, "vérification que previous_school_year diffère de schoolYear");
+});
+
+test("ANO-19 strict : documents/generate refuse 409 sans année active et verrouille extra par liste blanche", () => {
+  const docGen = read("src/app/api/documents/generate/route.ts");
+  assert.match(docGen, /status:\s*409/, "HTTP 409 si aucune année scolaire active");
+  assert.match(docGen, /Aucune année scolaire active n'est configurée pour cet établissement\./, "message 409 exact");
+  assert.doesNotMatch(docGen, /select\(\)\.from\(establishments\)\.limit\(1\)/, "SUPER_ADMIN ne sélectionne plus arbitrairement le 1er établissement");
+  assert.match(docGen, /ALLOWED_EXTRA_KEYS/, "liste blanche stricte pour extra");
+  for (const reserved of ['"annee"', '"annee_scolaire"', '"school_year"', '"year"', '"annee_active"', '"eleve"', '"classe"', '"matricule"', '"parent"', '"moyenne"']) {
+    assert.ok(docGen.includes(`${reserved}:`), `variable officielle ${reserved} construite côté serveur`);
+  }
+});
+
+test("LOT6A EstablishmentsPage : gère isError, bouton Réessayer et état vide distinct", () => {
+  const est = read("src/spa/pages/EstablishmentsPage.tsx");
+  assert.match(est, /provinces\.isError/, "état d'erreur géré pour les provinces");
+  assert.match(est, /provinces\.refetch\(\)/, "bouton Réessayer relié à refetch()");
+  assert.match(est, /Aucune province enregistrée/, "état vide distingué de la panne API");
+});
+
+
 

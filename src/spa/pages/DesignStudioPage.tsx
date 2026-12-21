@@ -82,17 +82,25 @@ function MockAuth() {
   return (
     <div className="grid overflow-hidden rounded-sm border border-border sm:grid-cols-[1.05fr_0.95fr]">
       <div className="gradient-primary relative hidden min-h-[320px] overflow-hidden p-5 sm:block">
-        <img
-          src="/images/hero-school.jpg"
-          alt=""
-          className="absolute inset-0 size-full object-cover opacity-50 mix-blend-luminosity"
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              "repeating-linear-gradient(0deg, rgba(247,243,234,0.05) 0 1px, transparent 1px 36px), repeating-linear-gradient(90deg, rgba(247,243,234,0.05) 0 1px, transparent 1px 36px), radial-gradient(90% 60% at 85% 15%, rgba(14,143,110,0.28) 0%, transparent 65%)",
+          }}
         />
-        <div className="absolute inset-0 bg-gradient-to-tr from-[#12355B] via-[#12355B]/70 to-transparent" />
+        <img
+          src="/brand/EduGabon-icon.svg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-10 -right-10 size-44 object-contain opacity-[0.08]"
+        />
         <div className="relative flex h-full flex-col justify-between">
           <Wordmark tone="chalk" className="scale-90 origin-left" />
           <div>
             <p className="max-w-[12ch] font-display text-[1.75rem] font-semibold leading-[1] tracking-[-0.03em] text-[#F7F3EA]">
-              Toute votre école, <span className="text-[#e8836a]">consignée</span> au registre.
+              Toute votre école, <span className="text-[#F4C542]">consignée</span> au registre.
             </p>
             <span className="mt-4 block h-[3px] w-16 bg-[#F4C542]" />
           </div>
@@ -384,16 +392,33 @@ function MockBulletin() {
 
 export default function DesignStudioPage() {
   return (
-    <div className="min-h-screen">
+    <div
+      className="min-h-screen"
+      style={{
+        backgroundColor: "var(--background)",
+        backgroundImage: 'url("/images/paper-texture.jpg?v=3")',
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
+      }}
+    >
       <div className="mx-auto max-w-[1180px] px-5 py-10 sm:px-8 sm:py-14">
         {/* ───────── Bandeau d'ouverture ───────── */}
-        <header className="relative overflow-hidden rounded-sm border border-border">
-          <img
-            src="/images/studio-boards.jpg"
-            alt=""
-            className="absolute inset-0 size-full object-cover"
+        <header className="relative overflow-hidden rounded-sm border border-border bg-[#12355B]">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(0deg, rgba(247,243,234,0.045) 0 1px, transparent 1px 48px), repeating-linear-gradient(90deg, rgba(247,243,234,0.045) 0 1px, transparent 1px 48px), radial-gradient(85% 90% at 92% 18%, rgba(14,143,110,0.34) 0%, transparent 62%)",
+            }}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#12355B]/96 via-[#12355B]/85 to-[#12355B]/40" />
+          <img
+            src="/brand/EduGabon-icon.svg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-16 right-8 size-72 object-contain opacity-[0.08]"
+          />
           <div className="relative px-7 py-10 text-[#F7F3EA] sm:px-12 sm:py-14">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <span className="eyebrow text-[#A9BFD4]">Direction artistique · Édition 01</span>
@@ -456,11 +481,32 @@ export default function DesignStudioPage() {
           </div>
 
           <figure className="mt-8 overflow-hidden rounded-sm border border-border">
-            <img
-              src="/images/register.jpg"
-              alt="Registre d'appel ouvert sur un bureau, encre et cachet vermillon"
-              className="h-[240px] w-full object-cover object-center sm:h-[380px]"
-            />
+            <div
+              className="relative flex h-[240px] w-full flex-col items-center justify-center gap-6 overflow-hidden bg-[#F7F3EA] px-6 sm:h-[320px]"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(0deg, rgba(18,53,91,0.07) 0 1px, transparent 1px 32px)",
+              }}
+            >
+              <div className="absolute inset-y-0 left-10 hidden w-px bg-[#B42318]/25 sm:block" aria-hidden="true" />
+              <img
+                src="/brand/EduGabon-logo.svg"
+                alt="Identité officielle EduGabon — Gestion scolaire"
+                className="relative h-auto w-[280px] max-w-full object-contain sm:w-[380px]"
+                width={1090}
+                height={360}
+              />
+              <div className="relative flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#12355B]/75">
+                <span className="h-[2px] w-8 bg-[#0E8F6E]" />
+                <span>Registre officiel · Charte EduGabon</span>
+                <span className="h-[2px] w-8 bg-[#F4C542]" />
+              </div>
+              <Cachet
+                className="absolute bottom-5 right-6 hidden size-24 rotate-[-8deg] opacity-90 sm:block"
+                top="ÉTABLISSEMENT SCOLAIRE"
+                bottom="GESTION SCOLAIRE"
+              />
+            </div>
             <figcaption className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-t border-border bg-card px-5 py-4">
               <span className="max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">
                 Le point de départ : un registre d'appel ouvert, une écriture à l'encre, un cachet

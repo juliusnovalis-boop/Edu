@@ -39,7 +39,14 @@ type ClassInfo = { id: string; name: string | null; level: string | null };
 export async function accessibleClasses(ctx: AiContext): Promise<ClassInfo[]> {
   const r = ctx.role.toUpperCase();
   if (r !== "ADMIN" && r !== "SUPER_ADMIN") return []; // TEACHER/PARENT/STUDENT : refusé
-  return db.select({ id: classes.id, name: classes.name, level: classes.level }).from(classes);
+  if (r === "SUPER_ADMIN") {
+    return db.select({ id: classes.id, name: classes.name, level: classes.level }).from(classes);
+  }
+  if (!ctx.schoolId) return [];
+  return db
+    .select({ id: classes.id, name: classes.name, level: classes.level })
+    .from(classes)
+    .where(eq(classes.school_id, ctx.schoolId));
 }
 
 /** Élèves autorisés. PARENT uniquement, via la relation explicite parent_student_links. */
@@ -202,15 +209,28 @@ export async function getStudentProgress(ctx: AiContext, studentId: string): Pro
   };
 }
 
-/** getSchoolStatistics — ADMIN/SUPER_ADMIN uniquement. */
+/** getSchoolStatistics — ADMIN (son établissement) / SUPER_ADMIN (global). */
 export async function getSchoolStatistics(ctx: AiContext): Promise<ToolResult | null> {
   const r = ctx.role.toUpperCase();
   if (r !== "ADMIN" && r !== "SUPER_ADMIN") return null;
-  const [stu] = await db.select({ c: sql<number>`count(*)::int` }).from(students);
-  const [clsC] = await db.select({ c: sql<number>`count(*)::int` }).from(classes);
-  const g = await db.select({ value: grades.value, maxValue: grades.max_value }).from(grades);
-  const att = await db.select({ status: attendance.status }).from(attendance);
-  const est = ctx.schoolId ? await db.select({ name: establishments.name }).from(establishments).where(eq(establishments.id, ctx.schoolId)).limit(1) : [];
+  const isSuper = r === "SUPER_ADMIN";
+  if (!isSuper && !ctx.schoolId) return null;
+  const sid = ctx.schoolId as string;
+  const [stu] = isSuper
+    ? await db.select({ c: sql<number>`count(*)::int` }).from(students)
+    : await db.select({ c: sql<number>`count(*)::int` }).from(students).where(eq(students.school_id, sid));
+  const [clsC] = isSuper
+    ? await db.select({ c: sql<number>`count(*)::int` }).from(classes)
+    : await db.select({ c: sql<number>`count(*)::int` }).from(classes).where(eq(classes.school_id, sid));
+  const g = isSuper
+    ? await db.select({ value: grades.value, maxValue: grades.max_value }).from(grades)
+    : await db.select({ value: grades.value, maxValue: grades.max_value }).from(grades).where(eq(grades.school_id, sid));
+  const att = isSuper
+    ? await db.select({ status: attendance.status }).from(attendance)
+    : await db.select({ status: attendance.status }).from(attendance).where(eq(attendance.school_id, sid));
+  const est = ctx.schoolId
+    ? await db.select({ name: establishments.name }).from(establishments).where(eq(establishments.id, ctx.schoolId)).limit(1)
+    : [];
   return {
     tool: "getSchoolStatistics",
     label: "Statistiques établissement",

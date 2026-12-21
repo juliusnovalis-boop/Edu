@@ -1,160 +1,212 @@
-import { useState } from "react";
-import jsPDF from "jspdf";
-import { FileStack, Download, FileText, Receipt, Award } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Award, Download, Eye, FileStack, FileText, Loader2, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, SectionCard } from "../components/ui-kit";
-import { Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Input, Textarea } from "../components/ui";
-import { useRows, useSaveRow } from "../lib/data";
-import { fullName, type SchoolClass, type Student } from "../lib/types";
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "../components/ui";
+import { apiFetch } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { useRows } from "../lib/data";
+import { OFFICIAL_DOC_TYPES, buildOfficialDocumentPdf, type OfficialDocPayload, type OfficialDocType } from "../lib/pdf-documents";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
+import { fullName, type Establishment, type SchoolClass, type Student } from "../lib/types";
 
-type DocType = "certificat" | "attestation" | "recu";
-
-const DOC_TYPES: { value: DocType; label: string; icon: typeof FileText; desc: string }[] = [
-  { value: "certificat", label: "Certificat de scolarité", icon: Award, desc: "Atteste qu'un élève est inscrit" },
-  { value: "attestation", label: "Attestation de réussite", icon: FileText, desc: "Atteste la réussite d'une période" },
-  { value: "recu", label: "Reçu de paiement", icon: Receipt, desc: "Confirme un paiement reçu" },
-];
+const DOC_ICON: Record<OfficialDocType, typeof FileText> = {
+  certificat: Award,
+  attestation: FileText,
+  recu: Receipt,
+};
 
 export default function DocumentStudioPage() {
+  const { session, can } = useAuth();
+  const canSaveDoc = can("documents.manage");
+  const { yearName, isLoading: yearLoading } = useActiveSchoolYear();
+  const queryClient = useQueryClient();
+
   const students = useRows<Student>("students", { order: "last_name", ascending: true });
   const classes = useRows<SchoolClass>("classes", { order: "name", ascending: true });
-  const saveDoc = useSaveRow("digital_documents", "Document");
+  const establishments = useRows<Establishment>("establishments");
 
-  const [docType, setDocType] = useState<DocType>("certificat");
+  const [docType, setDocType] = useState<OfficialDocType>("certificat");
   const [studentId, setStudentId] = useState("");
   const [amount, setAmount] = useState("");
   const [customText, setCustomText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  function generatePdf() {
-    const student = (students.data ?? []).find((s) => s.id === studentId);
-    if (!student) return toast.error("Sélectionnez un élève");
-    const cls = (classes.data ?? []).find((c) => c.id === student.class_id);
-    const today = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-    const name = fullName(student);
+  const selectedStudent = useMemo(
+    () => (students.data ?? []).find((s) => s.id === studentId) ?? null,
+    [students.data, studentId],
+  );
+  const studentSchoolId = (selectedStudent as (Student & { school_id?: string | null }) | null)?.school_id ?? null;
+  const activeSchool =
+    (establishments.data ?? []).find((e) => studentSchoolId && e.id === studentSchoolId) ??
+    (establishments.data ?? []).find((e) => session?.schoolId && e.id === session.schoolId) ??
+    (establishments.data ?? [])[0];
+  const resolvedSchoolYear = yearName || activeSchool?.school_year || "";
 
-    const doc = new jsPDF({ unit: "mm", format: "a4" });
-    const pageW = doc.internal.pageSize.getWidth();
-    let y = 30;
+  const currentPayload = useMemo<OfficialDocPayload | null>(() => {
+    if (!selectedStudent || !resolvedSchoolYear) return null;
+    const cls = (classes.data ?? []).find((c) => c.id === selectedStudent.class_id);
+    const meta = OFFICIAL_DOC_TYPES.find((d) => d.value === docType)!;
+    const parsedAmount = amount.trim() ? Number(amount) : null;
+    return {
+      version: 1,
+      docType,
+      title: meta.label,
+      studentName: fullName(selectedStudent),
+      birthDate: selectedStudent.birth_date ?? null,
+      matricule: selectedStudent.matricule ?? null,
+      className: cls?.name ?? null,
+      schoolName: activeSchool?.name || "EduGabon",
+      schoolCity: activeSchool?.city ?? null,
+      schoolYear: resolvedSchoolYear,
+      directorName: activeSchool?.director_name || "Le Directeur",
+      amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      customText: customText.trim() || null,
+      issuedAt: new Date().toISOString(),
+    };
+  }, [selectedStudent, classes.data, docType, activeSchool, resolvedSchoolYear, amount, customText]);
 
-    doc.setFillColor(117, 80, 236);
-    doc.rect(0, 0, pageW, 30, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(22);
-    doc.setFont("helvetica", "bold");
-    doc.text("EDUSYNC PRO", pageW / 2, 15, { align: "center" });
-    doc.setFontSize(9);
-    doc.setFont("helvetica", "normal");
-    doc.text("Lycée National Léon Mba — Libreville, Gabon", pageW / 2, 22, { align: "center" });
+  // Génère un véritable aperçu PDF dans un iframe et libère proprement les Blob URLs.
+  const previewUrl = useMemo(() => {
+    if (!currentPayload) return null;
+    const { doc } = buildOfficialDocumentPdf(currentPayload);
+    return String(doc.output("bloburl"));
+  }, [currentPayload]);
 
-    y = 50;
-    doc.setTextColor(19, 19, 28);
-    doc.setFontSize(18);
-    doc.setFont("helvetica", "bold");
-    const title = DOC_TYPES.find((d) => d.value === docType)?.label ?? "Document";
-    doc.text(title.toUpperCase(), pageW / 2, y, { align: "center" });
+  useEffect(() => {
+    if (!previewUrl || !previewUrl.startsWith("blob:")) return;
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
-    doc.setDrawColor(117, 80, 236);
-    doc.setLineWidth(0.8);
-    doc.line(60, y + 4, pageW - 60, y + 4);
+  async function archiveAndDownload() {
+    setSaveError(null);
+    if (!selectedStudent) return toast.error("Sélectionnez un élève");
+    if (!resolvedSchoolYear) {
+      return toast.error("Année scolaire active manquante", {
+        description: "Configurez une année scolaire active avant de générer un document officiel.",
+      });
+    }
+    if (!currentPayload) return;
 
-    y += 20;
-    doc.setFontSize(12);
-    doc.setFont("helvetica", "normal");
-
-    if (docType === "certificat") {
-      doc.text("Je soussigné(e), Directeur(trice) du Lycée National Léon Mba, certifie que :", 25, y);
-      y += 12;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.text(name, pageW / 2, y, { align: "center" });
-      y += 10;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(12);
-      doc.text(`Né(e) le ${student.birth_date ?? "—"} — Matricule : ${student.matricule ?? "—"}`, pageW / 2, y, { align: "center" });
-      y += 12;
-      doc.text(`est régulièrement inscrit(e) en classe de ${cls?.name ?? "—"} pour l'année scolaire 2025-2026.`, 25, y);
-      y += 10;
-      doc.text("En foi de quoi, le présent certificat lui est délivré pour servir et valoir ce que de droit.", 25, y);
-    } else if (docType === "attestation") {
-      doc.text("Il est attesté que l'élève :", 25, y);
-      y += 12;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.text(name, pageW / 2, y, { align: "center" });
-      y += 12;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(12);
-      doc.text(`a suivi avec succès le programme de la classe de ${cls?.name ?? "—"} durant l'année 2025-2026.`, 25, y);
-      y += 10;
-      if (customText) { const lines = doc.splitTextToSize(customText, pageW - 50) as string[]; doc.text(lines, 25, y); y += lines.length * 7; }
-      doc.text("Cette attestation est délivrée à la demande de l'intéressé(e).", 25, y);
-    } else if (docType === "recu") {
-      doc.text(`Reçu de la somme de : ${Number(amount || 0).toLocaleString("fr-FR")} FCFA`, 25, y);
-      y += 12;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.text(name, pageW / 2, y, { align: "center" });
-      y += 12;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(12);
-      doc.text(`Classe : ${cls?.name ?? "—"} — Matricule : ${student.matricule ?? "—"}`, pageW / 2, y, { align: "center" });
-      y += 12;
-      doc.text("Mode de règlement : Espèces / Mobile Money", 25, y);
+    if (docType === "recu" && (currentPayload.amount === null || currentPayload.amount <= 0)) {
+      return toast.error("Indiquez un montant valide (FCFA) pour le reçu de paiement.");
     }
 
-    y = 240;
-    doc.setDrawColor(180, 180, 180);
-    doc.line(pageW - 70, y, pageW - 25, y);
-    doc.setFontSize(10);
-    doc.text("Le Directeur", pageW - 47, y + 6, { align: "center" });
-
-    doc.setFontSize(8);
-    doc.setTextColor(150, 150, 150);
-    doc.text(`Établi le ${today} — EduGabon · Document généré électroniquement`, pageW / 2, 285, { align: "center" });
-
-    const filename = `${docType}-${name.replace(/\s+/g, "-").toLowerCase()}.pdf`;
-    doc.save(filename);
-
-    saveDoc.mutate({ values: { title: `${title} — ${name}`, type: docType, student_id: studentId, class_id: student.class_id } });
-    toast.success("Document généré", { description: filename });
+    const { doc, filename } = buildOfficialDocumentPdf(currentPayload);
+    setSaving(true);
+    try {
+      if (canSaveDoc) {
+        const res = await apiFetch("/api/data/digital_documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: `${currentPayload.title} — ${currentPayload.studentName}`,
+            type: currentPayload.docType,
+            student_id: selectedStudent.id,
+            class_id: selectedStudent.class_id ?? null,
+            data: JSON.stringify(currentPayload),
+          }),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          const msg = errBody.error ?? `Erreur HTTP ${res.status}`;
+          setSaveError(`Échec de l'archivage en bibliothèque : ${msg}`);
+          toast.error("Document non archivé", { description: msg });
+          return;
+        }
+        await queryClient.invalidateQueries({ queryKey: ["digital_documents"] });
+        doc.save(filename);
+        toast.success("Document archivé et téléchargé", { description: filename });
+      } else {
+        doc.save(filename);
+        toast.success("PDF téléchargé (non archivé — lecture seule)", { description: filename });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      setSaveError(`Échec de l'archivage en bibliothèque : ${msg}`);
+      toast.error("Erreur lors de l'archivage", { description: msg });
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-[900px]">
-      <PageHeader title="Document Studio" subtitle="Générez des documents officiels (PDF) : certificats, attestations, reçus." />
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+    <div className="mx-auto max-w-[1300px]">
+      <PageHeader
+        title="Document Studio"
+        subtitle={
+          resolvedSchoolYear
+            ? `Générez des documents officiels (PDF) avec aperçu réel — Année scolaire : ${resolvedSchoolYear}`
+            : "Générez des documents officiels (PDF) : certificats, attestations, reçus."
+        }
+      />
+
+      {!yearLoading && !resolvedSchoolYear && (
+        <div className="mb-6 flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>Aucune année scolaire active disponible pour cet établissement. Veuillez en activer une avant de générer un document officiel.</span>
+        </div>
+      )}
+
+      {saveError && (
+        <div className="mb-6 flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>{saveError}</span>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_460px]">
         <SectionCard title="Créer un document" icon={FileStack}>
           <div className="space-y-5">
             <div>
               <Label className="mb-3 block">Type de document</Label>
               <div className="grid gap-3 sm:grid-cols-3">
-                {DOC_TYPES.map((d) => (
-                  <button key={d.value} type="button" onClick={() => setDocType(d.value)}
-                    className={`rounded-xl border p-4 text-left transition ${docType === d.value ? "border-primary bg-accent/50 ring-1 ring-ring" : "border-border hover:bg-accent/30"}`}>
-                    <d.icon className="size-5 text-primary" />
-                    <span className="mt-2 block text-sm font-bold">{d.label}</span>
-                    <span className="text-xs text-muted-foreground">{d.desc}</span>
-                  </button>
-                ))}
+                {OFFICIAL_DOC_TYPES.map((d) => {
+                  const Icon = DOC_ICON[d.value];
+                  return (
+                    <button key={d.value} type="button" onClick={() => setDocType(d.value)}
+                      className={`rounded-xl border p-4 text-left transition ${docType === d.value ? "border-primary bg-accent/50 ring-1 ring-ring" : "border-border hover:bg-accent/30"}`}>
+                      <Icon className="size-5 text-primary" />
+                      <span className="mt-2 block text-sm font-bold">{d.label}</span>
+                      <span className="text-xs text-muted-foreground">{d.desc}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div className="space-y-2"><Label>Élève concerné</Label>
               <Select value={studentId} onValueChange={setStudentId}><SelectTrigger><SelectValue placeholder="Choisir un élève" /></SelectTrigger>
                 <SelectContent>{(students.data ?? []).map((s) => <SelectItem key={s.id} value={s.id}>{fullName(s)}</SelectItem>)}</SelectContent></Select>
             </div>
-            {docType === "recu" && <div className="space-y-2"><Label>Montant (FCFA)</Label><Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="150000" /></div>}
+            {docType === "recu" && <div className="space-y-2"><Label>Montant (FCFA)</Label><Input type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="150000" /></div>}
             {docType === "attestation" && <div className="space-y-2"><Label>Texte complémentaire (optionnel)</Label><Textarea value={customText} onChange={(e) => setCustomText(e.target.value)} placeholder="Mention spéciale, observations..." /></div>}
-            <Button onClick={generatePdf} className="w-full"><Download className="mr-2 size-4" /> Générer le PDF</Button>
+            <Button onClick={() => void archiveAndDownload()} disabled={saving || !currentPayload} className="w-full">
+              {saving ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+              {saving ? "Archivage en cours…" : canSaveDoc ? "Archiver et télécharger le PDF" : "Télécharger le PDF"}
+            </Button>
           </div>
         </SectionCard>
-        <SectionCard title="Aperçu" icon={FileText}>
-          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center text-muted-foreground">
-            <div className="rounded-xl border-2 border-dashed border-border p-8">
-              <FileText className="size-12 opacity-40" />
-              <p className="mt-3 text-sm font-medium">{DOC_TYPES.find((d) => d.value === docType)?.label}</p>
-              <p className="text-xs">Le PDF se générera et se téléchargera automatiquement</p>
+
+        <SectionCard title="Aperçu PDF réel" description={selectedStudent ? `${currentPayload?.title ?? ""} — ${fullName(selectedStudent)}` : "Sélectionnez un élève pour afficher le document"} icon={Eye}>
+          {previewUrl ? (
+            <iframe
+              title="Aperçu du document PDF"
+              src={previewUrl}
+              className="h-[520px] w-full rounded-xl border border-border bg-white"
+            />
+          ) : (
+            <div className="flex h-[320px] flex-col items-center justify-center gap-3 text-center text-muted-foreground">
+              <div className="rounded-xl border-2 border-dashed border-border p-8">
+                <FileText className="mx-auto size-12 opacity-40" />
+                <p className="mt-3 text-sm font-medium">{OFFICIAL_DOC_TYPES.find((d) => d.value === docType)?.label}</p>
+                <p className="mt-1 text-xs">Choisissez un élève pour générer l&apos;aperçu PDF fidèle avant téléchargement.</p>
+              </div>
             </div>
-          </div>
+          )}
         </SectionCard>
       </div>
     </div>

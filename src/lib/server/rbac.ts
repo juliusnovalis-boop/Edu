@@ -185,7 +185,7 @@ const STUDENT_PERMS = new Set<string>([
   PERMISSIONS.ACADEMIC_YEAR_READ,
 ]);
 
-/** Enseignant = élève + outils pédagogiques. */
+/** Enseignant = élève + outils pédagogiques (aucune création de compte). */
 const TEACHER_PERMS = new Set<string>([
   ...STUDENT_PERMS,
   PERMISSIONS.GRADES_CREATE,
@@ -195,7 +195,6 @@ const TEACHER_PERMS = new Set<string>([
   PERMISSIONS.DOCUMENTS_MANAGE,
   PERMISSIONS.ANNOUNCEMENTS_MANAGE,
   PERMISSIONS.USERS_READ,
-  PERMISSIONS.USERS_CREATE,
   PERMISSIONS.AI_CLASS_ANALYSIS,
   PERMISSIONS.AI_SUPPORT_PLAN,
   PERMISSIONS.ANALYTICS_VIEW,
@@ -208,6 +207,7 @@ const TEACHER_PERMS = new Set<string>([
 /** Admin d'établissement = enseignant + gestion de son établissement. */
 const ADMIN_PERMS = new Set<string>([
   ...TEACHER_PERMS,
+  PERMISSIONS.USERS_CREATE,
   PERMISSIONS.USERS_UPDATE,
   PERMISSIONS.USERS_DELETE,
   PERMISSIONS.CLASSES_CREATE,
@@ -249,16 +249,17 @@ const SUPER_ADMIN_PERMS = new Set<string>(ALL_PERMISSIONS);
 
 /**
  * Matrice de création de comptes — source unique des rôles qu'un acteur peut créer.
- * Hiérarchie stricte (anti-escalade) :
+ * Hiérarchie stricte (anti-escalade, Décision 2 Phase 3A) :
  *   SUPER_ADMIN -> ADMIN, TEACHER, STUDENT, PARENT
- *   ADMIN       -> TEACHER uniquement
- *   TEACHER     -> STUDENT, PARENT
+ *   ADMIN       -> TEACHER, STUDENT, PARENT (dans son établissement uniquement)
+ *   TEACHER     -> aucun
  *   STUDENT     -> aucun
+ *   PARENT      -> aucun
  */
 export const CREATABLE_ROLES: Record<Role, Role[]> = {
   SUPER_ADMIN: [ROLES.ADMIN, ROLES.TEACHER, ROLES.STUDENT, ROLES.PARENT],
-  ADMIN: [ROLES.TEACHER],
-  TEACHER: [ROLES.STUDENT, ROLES.PARENT],
+  ADMIN: [ROLES.TEACHER, ROLES.STUDENT, ROLES.PARENT],
+  TEACHER: [],
   STUDENT: [],
   PARENT: [],
 };

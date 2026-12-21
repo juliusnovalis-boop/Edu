@@ -104,6 +104,7 @@ export interface StudentFicheInput {
   matricule?: string | null;
   class_id?: string | null;
   user_id: string; // FK → app_users.id (compte STUDENT propriétaire)
+  school_id?: string | null;
   parent_name?: string | null;
   parent_phone?: string | null;
   parent_email?: string | null;
@@ -128,6 +129,7 @@ export async function createStudentFiche(store: DbLike, data: StudentFicheInput)
     matricule: data.matricule ?? null,
     class_id: data.class_id ?? null,
     user_id: data.user_id,
+    school_id: data.school_id ?? null,
     parent_name: data.parent_name ?? null,
     parent_phone: data.parent_phone ?? null,
     parent_email: data.parent_email ?? null,
@@ -151,6 +153,7 @@ export interface TeacherFicheInput {
   email?: string | null;
   phone?: string | null;
   user_id: string; // FK → app_users.id (compte TEACHER propriétaire)
+  school_id?: string | null;
   subject_names?: string[];
   hire_date?: string | null;
   status?: string;
@@ -171,6 +174,7 @@ export async function createTeacherFiche(store: DbLike, data: TeacherFicheInput)
     email: data.email ?? null,
     phone: data.phone ?? null,
     user_id: data.user_id,
+    school_id: data.school_id ?? null,
     subject_names: data.subject_names ?? [],
     hire_date: data.hire_date ?? now.split("T")[0],
     status: data.status ?? "actif",
@@ -260,19 +264,35 @@ export function verifyToken(token: string | null | undefined): Record<string, un
  * Lit le jeton : cookie HttpOnly correspondant à l'environnement déclaré
  * (prioritaire), sinon en-tête Bearer (clients API / tests).
  */
-export function readSessionToken(req: NextRequest): string | null {
+/** En-tête secondaire strictement réservé à APP_ENV=demo (repli proxy iframe). */
+export const DEMO_TOKEN_HEADER = "x-edusync-demo-token";
+
+export function readSessionCandidates(req: NextRequest): string[] {
+  const candidates: string[] = [];
+  const push = (val: string | null | undefined) => {
+    const clean = (val ?? "").trim();
+    if (clean && !candidates.includes(clean)) candidates.push(clean);
+  };
+  const activeEnv = getActiveEnvironment();
   // 1) Cookie de CE déploiement (source de vérité : configuration serveur).
-  const own = req.cookies.get(cookieName(getActiveEnvironment()))?.value;
-  if (own) return own;
+  push(req.cookies.get(cookieName(activeEnv))?.value);
   // 2) Repli de transition : cookie déclaré par l'interface (navigation UI).
   const declared = detectEnvironment(req);
   if (declared) {
-    const c = req.cookies.get(cookieName(declared))?.value;
-    if (c) return c;
+    push(req.cookies.get(cookieName(declared))?.value);
   }
-  // 3) Jeton porté par l'en-tête Authorization (clients API / tests).
-  const bearer = String(req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  return bearer || null;
+  // 3) Jeton porté par l'en-tête Authorization (clients API / tests / repli démo).
+  push(String(req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""));
+  // 4) Repli secondaire EXCLUSIF à APP_ENV=demo si le proxy supprime Authorization.
+  //    JAMAIS lu ni accepté lorsque APP_ENV !== "demo".
+  if (activeEnv === "demo") {
+    push(req.headers.get(DEMO_TOKEN_HEADER));
+  }
+  return candidates;
+}
+
+export function readSessionToken(req: NextRequest): string | null {
+  return readSessionCandidates(req)[0] ?? null;
 }
 
 export type CreatedSession = {
@@ -354,8 +374,16 @@ export interface VerifiedSession {
  * compte introuvable/suspendu, ou incohérence d'environnement.
  */
 export async function verifySession(req: NextRequest): Promise<VerifiedSession | null> {
-  const token = readSessionToken(req);
-  if (!token) return null;
+  const candidates = readSessionCandidates(req);
+  if (candidates.length === 0) return null;
+  for (const token of candidates) {
+    const verified = await verifySingleSessionToken(req, token);
+    if (verified) return verified;
+  }
+  return null;
+}
+
+async function verifySingleSessionToken(req: NextRequest, token: string): Promise<VerifiedSession | null> {
   const payload = verifyToken(token);
   if (!payload) return null;
 
@@ -469,6 +497,27 @@ function isSecureRequest(req: NextRequest): boolean {
   return req.headers.get("x-forwarded-proto") === "https" || req.nextUrl.protocol === "https:";
 }
 
+/**
+ * Domaines de prévisualisation explicitement autorisés pour lesquels le proxy
+ * termine TLS en externe mais peut transmettre `X-Forwarded-Proto: http`.
+ * Utilisé UNIQUEMENT pour l'attribut du cookie en `APP_ENV=demo`.
+ */
+function isAllowedPreviewHost(req: NextRequest): boolean {
+  const candidates = [
+    req.headers.get("x-forwarded-host"),
+    req.headers.get("host"),
+    req.nextUrl.host,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const host = raw.split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.e2b\.app$/.test(host)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Pose le cookie de session HttpOnly (le navigateur ne peut pas lire le jeton via JS). */
 export function setSessionCookie(
   res: NextResponse,
@@ -477,10 +526,17 @@ export function setSessionCookie(
   req: NextRequest,
   env: AppEnvironment,
 ) {
+  const secure = isSecureRequest(req);
+  // En mode démo sur domaine de prévisualisation autorisé (*.e2b.app) ou HTTPS,
+  // le proxy Arena peut transmettre X-Forwarded-Proto: http tout en servant HTTPS
+  // côté navigateur. SameSite=None; Secure; Partitioned est requis dans l'iframe
+  // cross-site. La production reste strictement SameSite=Lax (jamais None/Partitioned).
+  const isDemoIframe = env === "demo" && (secure || isAllowedPreviewHost(req));
   res.cookies.set(cookieName(env), token, {
     httpOnly: true,
-    secure: isSecureRequest(req),
-    sameSite: "lax", // protège contre le CSRF (les requêtes cross-site ne reçoivent pas le cookie)
+    secure: isDemoIframe ? true : secure,
+    sameSite: isDemoIframe ? "none" : "lax",
+    ...(isDemoIframe ? { partitioned: true } : {}),
     path: "/",
     maxAge,
   });
@@ -489,7 +545,15 @@ export function setSessionCookie(
 
 /** Supprime le cookie de session côté navigateur. */
 export function clearSessionCookie(res: NextResponse, env: AppEnvironment) {
-  res.cookies.set(cookieName(env), "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
+  const isDemoEnv = env === "demo";
+  res.cookies.set(cookieName(env), "", {
+    httpOnly: true,
+    secure: true,
+    sameSite: isDemoEnv ? "none" : "lax",
+    ...(isDemoEnv ? { partitioned: true } : {}),
+    path: "/",
+    maxAge: 0,
+  });
   return res;
 }
 

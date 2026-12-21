@@ -1,6 +1,6 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { messages, notifications, parentStudentLinks, students } from "@/db/schema";
+import { communicationReceipts, messages, notifications, parentStudentLinks, students, teachers } from "@/db/schema";
 import { createNotifications, type NotificationCategory, type NotificationPriority } from "./notifications";
 
 /* ══════════════════════════════════════════════════════════════════
@@ -43,6 +43,7 @@ async function notify(userIds: string[], input: {
   actionUrl?: string;
   relatedId?: string;
   relatedType?: string;
+  schoolId?: string | null;
 }): Promise<void> {
   if (!userIds.length) return;
   await createNotifications(userIds.map((userId) => ({ userId, ...input })));
@@ -66,6 +67,7 @@ export async function fanOutNotificationToParents(row: Row): Promise<string[]> {
       actionUrl: row.action_url ? String(row.action_url) : undefined,
       relatedId: row.related_id ? String(row.related_id) : undefined,
       relatedType: relatedType || undefined,
+      schoolId: row.school_id ? String(row.school_id) : null,
     });
     return targets;
   } catch {
@@ -73,28 +75,98 @@ export async function fanOutNotificationToParents(row: Row): Promise<string[]> {
   }
 }
 
-/** Copie un message d'administration vers les parents (+ notification interne). */
+/** Enregistre un accusé de réception initial (transmis/reçu, pas encore lu). */
+export async function recordDeliveryReceiptForUser(
+  messageId: string,
+  userId: string,
+  at?: string,
+  schoolId?: string | null,
+): Promise<void> {
+  if (!messageId || !userId) return;
+  try {
+    const existing = await db
+      .select({ id: communicationReceipts.id })
+      .from(communicationReceipts)
+      .where(and(eq(communicationReceipts.message_id, messageId), eq(communicationReceipts.user_id, userId)))
+      .limit(1);
+    if (existing.length) return;
+    await db.insert(communicationReceipts).values({
+      id: newId(),
+      message_id: messageId,
+      user_id: userId,
+      school_id: schoolId ?? null,
+      delivered_at: at ?? new Date().toISOString(),
+      read_at: null,
+    });
+  } catch {
+    /* non-bloquant */
+  }
+}
+
+/** Résout le compte `app_users.id` destinataire d'un message et crée son accusé de transmission. */
+export async function recordMessageDeliveryReceipt(row: Row): Promise<void> {
+  const messageId = String(row.id ?? "");
+  const recipientId = String(row.recipient_id ?? "");
+  const recipientType = String(row.recipient_type ?? "");
+  const schoolId = row.school_id ? String(row.school_id) : null;
+  if (!messageId || !recipientId) return;
+  try {
+    let targetUserId: string | null = null;
+    if (recipientType === "student") {
+      const s = await db.select({ user_id: students.user_id }).from(students).where(eq(students.id, recipientId)).limit(1);
+      targetUserId = s[0]?.user_id ? String(s[0].user_id) : null;
+      // Si l'appelant a transmis app_users.id directement :
+      if (!targetUserId) {
+        const sByUser = await db.select({ user_id: students.user_id }).from(students).where(eq(students.user_id, recipientId)).limit(1);
+        targetUserId = sByUser[0]?.user_id ? String(sByUser[0].user_id) : null;
+      }
+    } else if (recipientType === "teacher") {
+      const t = await db.select({ user_id: teachers.user_id }).from(teachers).where(eq(teachers.id, recipientId)).limit(1);
+      targetUserId = t[0]?.user_id ? String(t[0].user_id) : null;
+    } else if (recipientType === "parent") {
+      targetUserId = recipientId;
+    }
+    if (targetUserId) {
+      await recordDeliveryReceiptForUser(messageId, targetUserId, row.created_at ? String(row.created_at) : undefined, schoolId);
+    }
+  } catch {
+    /* non-bloquant */
+  }
+}
+
+/** Copie un message d'administration vers les parents (+ notification interne + accusé transmis). */
 export async function fanOutMessageToParents(row: Row): Promise<string[]> {
   try {
     if (String(row.recipient_type ?? "") !== "student") return [];
-    const parents = await parentUserIdsFor(String(row.recipient_id ?? ""));
+    const recipientId = String(row.recipient_id ?? "");
+    const schoolId = row.school_id ? String(row.school_id) : null;
+    let parents = await parentUserIdsFor(recipientId);
+    // Fallback si le caller a transmis students.user_id (app_users.id) au lieu de students.id.
+    if (!parents.length) {
+      parents = await parentUserIdsForUser(recipientId);
+    }
     if (!parents.length) return [];
 
     const now = new Date().toISOString();
     const subject = `[Parent] ${String(row.subject ?? "Message de l'établissement")}`;
-    await db.insert(messages).values(
-      parents.map((parentId) => ({
-        id: newId(),
-        sender_name: row.sender_name ? String(row.sender_name) : "Direction",
-        recipient_id: parentId,
-        recipient_type: "parent",
-        subject,
-        body: row.body ? String(row.body) : null,
-        status: "unread",
-        date: row.date ? String(row.date) : now.slice(0, 10),
-        created_at: now,
-      })),
-    );
+    const copies = parents.map((parentId) => ({
+      id: newId(),
+      sender_name: row.sender_name ? String(row.sender_name) : "Direction",
+      recipient_id: parentId,
+      recipient_type: "parent",
+      subject,
+      body: row.body ? String(row.body) : null,
+      status: "unread",
+      date: row.date ? String(row.date) : now.slice(0, 10),
+      school_id: schoolId,
+      created_at: now,
+    }));
+    await db.insert(messages).values(copies);
+
+    // Enregistre l'accusé de transmission pour chaque copie parent (read_at reste null).
+    for (const copy of copies) {
+      await recordDeliveryReceiptForUser(copy.id, copy.recipient_id, now, schoolId);
+    }
 
     await notify(parents, {
       category: "MESSAGE",
@@ -104,6 +176,7 @@ export async function fanOutMessageToParents(row: Row): Promise<string[]> {
       actionUrl: "/communication",
       relatedId: row.id ? String(row.id) : undefined,
       relatedType: "message",
+      schoolId,
     });
     return parents;
   } catch {

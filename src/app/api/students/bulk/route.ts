@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appUsers, classes, parentStudentLinks, studentPromotions, students } from "@/db/schema";
+import { appUsers, classes, establishments, parentStudentLinks, studentPromotions, students } from "@/db/schema";
 import { getSessionActor } from "@/lib/server/auth";
 import {
   clientIp,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/server/security";
 import { genPassword } from "@/lib/server/auth";
 import { acquireAccountLock } from "@/lib/server/account-lock";
+import { validateActiveSchoolYearForSchool } from "@/lib/server/academic-year";
 import { can, PERMISSIONS, ROLES, roleRank } from "@/lib/server/rbac";
 
 export const dynamic = "force-dynamic";
@@ -160,6 +161,7 @@ export async function POST(req: NextRequest) {
     class_id?: string;
     target_class_id?: string;
     batch_id?: string;
+    school_id?: string;
     school_year?: string;
     decisions?: Decision[];
     create_accounts?: boolean;
@@ -225,22 +227,62 @@ export async function POST(req: NextRequest) {
 
   try {
     const now = new Date().toISOString();
-    const schoolYear = clean(data.school_year, "2026-2027");
-    const allClasses = await db.select().from(classes).orderBy(asc(classes.name));
+    const isSuper = session.role === ROLES.SUPER_ADMIN;
+    const actorSchoolId = session.schoolId;
+    if (!isSuper && !actorSchoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à votre compte." }, { status: 403 });
+    }
+    const requestedSchoolId = clean(data.school_id);
+    if (!isSuper && requestedSchoolId && requestedSchoolId !== actorSchoolId) {
+      return NextResponse.json({ error: "Établissement cible non autorisé pour votre compte." }, { status: 403 });
+    }
+
+    const requiresSchoolYear =
+      mode === "reconcile_apply" || mode === "import" || mode === "promote_apply" || mode === "promote";
+
+    let targetSchoolId: string | null = actorSchoolId;
+    let schoolYear = "";
+    if (requiresSchoolYear) {
+      if (isSuper) {
+        targetSchoolId = requestedSchoolId || actorSchoolId || null;
+        if (!targetSchoolId) {
+          return NextResponse.json(
+            { error: "Établissement cible requis pour cette opération." },
+            { status: 400 },
+          );
+        }
+        const [estExists] = await db
+          .select({ id: establishments.id })
+          .from(establishments)
+          .where(eq(establishments.id, targetSchoolId))
+          .limit(1);
+        if (!estExists) {
+          return NextResponse.json({ error: "Établissement cible introuvable." }, { status: 400 });
+        }
+      }
+      const yearCheck = await validateActiveSchoolYearForSchool({
+        schoolId: targetSchoolId,
+        explicitSchoolYear: clean(data.school_year),
+      });
+      if (!yearCheck.ok) {
+        return NextResponse.json({ error: yearCheck.error }, { status: yearCheck.status });
+      }
+      schoolYear = yearCheck.schoolYear;
+    }
+
+    const scopedSchoolId = requiresSchoolYear ? targetSchoolId : actorSchoolId;
+    const allClasses = isSuper && !scopedSchoolId
+      ? await db.select().from(classes).orderBy(asc(classes.name))
+      : await db.select().from(classes).where(eq(classes.school_id, scopedSchoolId as string)).orderBy(asc(classes.name));
     const classById = new Map(allClasses.map((c) => [c.id, c]));
     const classByName = new Map(allClasses.map((c) => [key(c.name), c.id]));
 
-    /* ───────────────────── RÉCONCILIATION DES COMPTES ─────────────────────
-     * Étape 3 du plan : crée UNIQUEMENT les comptes réellement manquants.
-     *  - `reconcile_preview` : lecture seule (aperçu + conflits) ;
-     *  - `reconcile_apply`   : exécution, une fiche à la fois, en réutilisant
-     *    tout compte existant (jamais d'écrasement, jamais de doublon).
-     * Les deux modes sont indépendants de `import` : aucune ligne n'est
-     * reprise d'un fichier, donc aucun risque d'import double.
-     * ───────────────────────────────────────────────────────────────────── */
+    /* ───────────────────── RÉCONCILIATION DES COMPTES ───────────────────── */
     if (mode === "reconcile_preview" || mode === "reconcile_apply") {
-      const orphans = await db.select().from(students).where(isNull(students.user_id));
-      const allUsers = await db.select({ id: appUsers.id, login_id: appUsers.login_id, role: appUsers.role }).from(appUsers);
+      const orphans = isSuper
+        ? await db.select().from(students).where(isNull(students.user_id))
+        : await db.select().from(students).where(sql`${students.user_id} IS NULL AND ${students.school_id} = ${actorSchoolId}`);
+      const allUsers = await db.select({ id: appUsers.id, login_id: appUsers.login_id, role: appUsers.role, school_id: appUsers.school_id }).from(appUsers);
       const byLogin = new Map(allUsers.map((u) => [key(u.login_id), u]));
 
       const conflicts: string[] = [];
@@ -249,7 +291,6 @@ export async function POST(req: NextRequest) {
         const mat = key(st.matricule);
         const existing = mat ? byLogin.get(mat) : undefined;
         if (existing) {
-          // Un compte porte déjà le matricule : rattachement possible, pas de création.
           conflicts.push(`${st.last_name} ${st.first_name} : compte ${existing.login_id} déjà existant (rattachement seul)`);
         } else {
           todo.push(st);
@@ -257,11 +298,16 @@ export async function POST(req: NextRequest) {
       }
 
       if (mode === "reconcile_preview") {
+        const scopedTotal = (
+          isSuper
+            ? await db.select({ id: students.id }).from(students)
+            : await db.select({ id: students.id }).from(students).where(eq(students.school_id, actorSchoolId as string))
+        ).length;
         return NextResponse.json({
           ok: true,
           mode: "preview",
-          students_total: (await db.select({ id: students.id }).from(students)).length,
-          with_account: (await db.select({ id: students.id }).from(students)).length - orphans.length,
+          students_total: scopedTotal,
+          with_account: scopedTotal - orphans.length,
           without_account: orphans.length,
           to_create: todo.length,
           to_relink: conflicts.length,
@@ -270,53 +316,38 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      /* ── exécution ATOMIQUE (Phase 1C) ──────────────────────────────
-       * Toute l'opération est exécutée dans UNE transaction PostgreSQL :
-       *   · création du compte + rattachement de la fiche sont indivisibles ;
-       *   · toute exception → ROLLBACK complet (jamais de création partielle) ;
-       *   · AUCUN compte existant n'est mis à jour, AUCUN mot de passe
-       *     existant n'est re-haché : uniquement `INSERT app_users` et
-       *     `UPDATE students.user_id` ;
-       *   · la sélection est recalculée À L'INTÉRIEUR de la transaction
-       *     (lecture fraîche, cohérence création/rattachement) ;
-       *   · le comportement reste idempotent : une reprise ne recrée pas
-       *     ce qui a déjà été rattaché (l'élève sort de `user_id IS NULL`) ;
-       *   · `password()` n'est appelé que pour un compte NOUVEAU.
-       * Aucun mot de passe n'est journalisé (pas de console/log ici).
-       * L'API `db.transaction(async (tx) => …)` est celle déjà utilisée
-       * par `promote_apply` et `promote_undo` dans ce même fichier.
-       * ─────────────────────────────────────────────────────────────── */
       const created: Array<{ login: string; password: string; student: string }> = [];
       const relinked: string[] = [];
 
       await db.transaction(async (tx) => {
-        // SÉRIALISATION : deux réconciliations simultanées ne peuvent pas
-        // sélectionner les mêmes élèves `user_id IS NULL` en même temps.
-        // Le verrou est libéré au COMMIT comme au ROLLBACK (aucun verrou orphelin).
         await tx.execute(sql`select pg_advisory_xact_lock(${RECONCILE_LOCK_KEY})`);
 
-        // Sélection reprise APRÈS le verrou : lecture fraîche, aucun doublon.
-        const orphans = await tx.select().from(students).where(isNull(students.user_id));
-        const allUsers = await tx
-          .select({ id: appUsers.id, login_id: appUsers.login_id, role: appUsers.role })
+        const orphansTx = await tx
+          .select()
+          .from(students)
+          .where(and(isNull(students.user_id), eq(students.school_id, targetSchoolId as string)));
+        const allUsersTx = await tx
+          .select({ id: appUsers.id, login_id: appUsers.login_id, role: appUsers.role, school_id: appUsers.school_id })
           .from(appUsers);
-        const byLogin = new Map(allUsers.map((u) => [key(u.login_id), u]));
+        const byLoginTx = new Map(allUsersTx.map((u) => [key(u.login_id), u]));
 
         const nowIso = new Date().toISOString();
         let seq = 0;
 
-        for (const st of orphans) {
+        for (const st of orphansTx) {
           const mat = key(st.matricule);
-          const existing = mat ? byLogin.get(mat) : undefined;
+          const existing = mat ? byLoginTx.get(mat) : undefined;
+          const targetSchoolIdForRow = st.school_id ?? targetSchoolId ?? null;
 
-          // 1) Un compte porte déjà le matricule → rattachement seul.
           if (existing) {
+            if (existing.school_id && existing.school_id !== targetSchoolId) {
+              continue;
+            }
             await tx.update(students).set({ user_id: existing.id }).where(eq(students.id, st.id));
             relinked.push(`${st.last_name} ${st.first_name} → ${existing.login_id}`);
             continue;
           }
 
-          // 2) Compte réellement manquant → création (mot de passe NOUVEAU uniquement).
           seq += 1;
           const login = st.matricule || `EDU-${schoolYear.slice(0, 4)}-${String(seq).padStart(4, "0")}`;
           const pwd = password();
@@ -331,13 +362,13 @@ export async function POST(req: NextRequest) {
             email: null,
             role: ROLES.STUDENT,
             status: "ACTIVE",
-            school_id: null,
+            school_id: targetSchoolIdForRow,
             created_at: nowIso,
             updated_at: nowIso,
           });
           await tx.update(students).set({ user_id: userId }).where(eq(students.id, st.id));
 
-          byLogin.set(key(login), { id: userId, login_id: login, role: ROLES.STUDENT });
+          byLoginTx.set(key(login), { id: userId, login_id: login, role: ROLES.STUDENT, school_id: targetSchoolIdForRow });
           created.push({ login, password: pwd, student: fullName });
         }
       });
@@ -357,9 +388,14 @@ export async function POST(req: NextRequest) {
       const rows = Array.isArray(data.rows) ? data.rows : [];
       if (!rows.length) return NextResponse.json({ error: "Aucune ligne à analyser." }, { status: 400 });
 
-      const existingStudents = await db
-        .select({ id: students.id, first_name: students.first_name, last_name: students.last_name, birth_date: students.birth_date, matricule: students.matricule })
-        .from(students);
+      const existingStudents = isSuper
+        ? await db
+            .select({ id: students.id, first_name: students.first_name, last_name: students.last_name, birth_date: students.birth_date, matricule: students.matricule })
+            .from(students)
+        : await db
+            .select({ id: students.id, first_name: students.first_name, last_name: students.last_name, birth_date: students.birth_date, matricule: students.matricule })
+            .from(students)
+            .where(eq(students.school_id, actorSchoolId as string));
       const seen = new Set(existingStudents.map((s) => `${key(s.last_name)}|${key(s.first_name)}|${key(s.birth_date)}`));
       const matricules = new Set(existingStudents.map((s) => key(s.matricule)));
 
@@ -428,11 +464,12 @@ export async function POST(req: NextRequest) {
 
         const existingStudents = await tx
           .select({ id: students.id, first_name: students.first_name, last_name: students.last_name, birth_date: students.birth_date })
-          .from(students);
+          .from(students)
+          .where(eq(students.school_id, targetSchoolId as string));
         const seen = new Set(existingStudents.map((s) => `${key(s.last_name)}|${key(s.first_name)}|${key(s.birth_date)}`));
 
-        const existingUsers = await tx.select({ id: appUsers.id, login_id: appUsers.login_id }).from(appUsers);
-        const userByLogin = new Map(existingUsers.map((u) => [key(u.login_id), u.id]));
+        const existingUsers = await tx.select({ id: appUsers.id, login_id: appUsers.login_id, school_id: appUsers.school_id }).from(appUsers);
+        const userByLogin = new Map(existingUsers.map((u) => [key(u.login_id), u]));
 
 
         for (let i = 0; i < rows.length; i += 1) {
@@ -450,12 +487,24 @@ export async function POST(req: NextRequest) {
           }
 
           let classId = clean(row.class_id);
+          if (classId && !classById.has(classId)) {
+            errors.push(`Ligne ${i + 1} : classe hors de votre établissement.`);
+            continue;
+          }
           const className = clean(row.class_name);
           if (!classId && className) {
             classId = classByName.get(key(className)) ?? "";
             if (!classId) {
               classId = `cls-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${i}`;
-              await tx.insert(classes).values({ id: classId, name: className, level: className, school_year: schoolYear, capacity: 40, created_at: now });
+              await tx.insert(classes).values({
+                id: classId,
+                name: className,
+                level: className,
+                school_year: schoolYear,
+                school_id: targetSchoolId,
+                capacity: 40,
+                created_at: now,
+              });
               classByName.set(key(className), classId);
               createdClasses.push(className);
             }
@@ -470,16 +519,20 @@ export async function POST(req: NextRequest) {
             const login = key(matricule);
             const already = userByLogin.get(login);
             if (already) {
-              userId = already; // jamais d'écrasement : on réutilise le compte existant
+              if (already.school_id && already.school_id !== targetSchoolId) {
+                errors.push(`Ligne ${i + 1} : identifiant ${matricule} déjà utilisé dans un autre établissement.`);
+                continue;
+              }
+              userId = already.id;
             } else {
               const pwd = password();
               userId = `usr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${i}`;
               await tx.insert(appUsers).values({
                 id: userId, login_id: matricule, password_hash: await hashPassword(pwd),
                 full_name: fullName, email: null, role: ROLES.STUDENT, status: "ACTIVE",
-                school_id: null, created_at: now, updated_at: now,
+                school_id: targetSchoolId, created_at: now, updated_at: now,
               });
-              userByLogin.set(login, userId);
+              userByLogin.set(login, { id: userId, login_id: matricule, school_id: targetSchoolId });
               studentAccounts.push({ login: matricule, password: pwd, student: fullName });
             }
           }
@@ -487,7 +540,7 @@ export async function POST(req: NextRequest) {
           await tx.insert(students).values({
             id: studentId, first_name: firstName, last_name: lastName,
             birth_date: clean(row.birth_date) || null, gender: clean(row.gender) || null,
-            matricule, class_id: classId || null, user_id: userId,
+            matricule, class_id: classId || null, user_id: userId, school_id: targetSchoolId,
             parent_name: clean(row.parent_name) || null, parent_phone: clean(row.parent_phone) || null,
             parent_email: clean(row.parent_email) || null, address: clean(row.address) || null,
             school_year: schoolYear, status: "actif", created_at: now,
@@ -499,21 +552,26 @@ export async function POST(req: NextRequest) {
           const parentName = clean(row.parent_name);
           if (createParents && (parentPhone || parentName)) {
             const login = parentPhone ? `P-${parentPhone}` : `P-${matricule}`;
-            let parentId = userByLogin.get(key(login)) ?? null;
+            const existingParent = userByLogin.get(key(login)) ?? null;
+            let parentId = existingParent?.id ?? null;
+            if (existingParent && existingParent.school_id && existingParent.school_id !== targetSchoolId) {
+              errors.push(`Ligne ${i + 1} : compte parent ${login} rattaché à un autre établissement.`);
+              continue;
+            }
             if (!parentId) {
               const pwd = password();
               parentId = `usr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-p${i}`;
               await tx.insert(appUsers).values({
                 id: parentId, login_id: login, password_hash: await hashPassword(pwd),
                 full_name: parentName || `Parent de ${firstName}`, email: clean(row.parent_email) || null,
-                role: PARENT_ROLE, status: "ACTIVE", school_id: null, created_at: now, updated_at: now,
+                role: PARENT_ROLE, status: "ACTIVE", school_id: targetSchoolId, created_at: now, updated_at: now,
               });
-              userByLogin.set(key(login), parentId);
+              userByLogin.set(key(login), { id: parentId, login_id: login, school_id: targetSchoolId });
               parentAccounts.push({ login, password: pwd, student: fullName });
             }
             await tx.insert(parentStudentLinks).values({
               id: `lnk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${i}`,
-              parent_user_id: parentId, student_id: studentId, created_at: now,
+              parent_user_id: parentId, student_id: studentId, school_id: targetSchoolId, created_at: now,
             });
           }
         }
@@ -531,7 +589,9 @@ export async function POST(req: NextRequest) {
     if (mode === "promote_preview") {
       const from = clean(data.class_id);
       if (!from) return NextResponse.json({ error: "Classe de départ requise." }, { status: 400 });
+      if (!classById.has(from)) return NextResponse.json({ error: "Accès refusé : classe hors de votre établissement." }, { status: 403 });
       let to = clean(data.target_class_id);
+      if (to && !classById.has(to)) return NextResponse.json({ error: "Accès refusé : classe cible hors de votre établissement." }, { status: 403 });
       if (!to) to = nextClass(allClasses, from);
       const rows = await db
         .select({ id: students.id, first_name: students.first_name, last_name: students.last_name, matricule: students.matricule, status: students.status })
@@ -549,7 +609,14 @@ export async function POST(req: NextRequest) {
 
     /* ───────────────────── HISTORIQUE DES PROMOTIONS ───────────────────── */
     if (mode === "promote_history") {
-      const rows = await db.select().from(studentPromotions).orderBy(asc(studentPromotions.created_at)).limit(300);
+      const rows = isSuper
+        ? await db.select().from(studentPromotions).orderBy(asc(studentPromotions.created_at)).limit(300)
+        : await db
+            .select()
+            .from(studentPromotions)
+            .where(eq(studentPromotions.school_id, actorSchoolId as string))
+            .orderBy(asc(studentPromotions.created_at))
+            .limit(300);
       const batches = new Map<string, { batch_id: string; created_at: string | null; counts: Record<string, number>; undone: boolean }>();
       rows.forEach((r) => {
         const id = clean(r.batch_id, "sans-lot");
@@ -567,6 +634,9 @@ export async function POST(req: NextRequest) {
       if (!batchId) return NextResponse.json({ error: "Lot de promotion requis." }, { status: 400 });
       const history = await db.select().from(studentPromotions).where(eq(studentPromotions.batch_id, batchId));
       if (!history.length) return NextResponse.json({ error: "Lot introuvable." }, { status: 404 });
+      if (!isSuper && history.some((h) => h.school_id !== actorSchoolId)) {
+        return NextResponse.json({ error: "Accès refusé : lot hors de votre établissement." }, { status: 403 });
+      }
       if (history.every((h) => h.undone_at)) return NextResponse.json({ error: "Lot déjà annulé." }, { status: 409 });
 
       let restored = 0;
@@ -595,9 +665,10 @@ export async function POST(req: NextRequest) {
           ? Array.isArray(data.decisions) ? data.decisions : []
           : await (async () => {
               const from = clean(data.class_id);
-              if (!from) return [];
+              if (!from || !classById.has(from)) return [];
               const rows = await db.select({ id: students.id }).from(students).where(eq(students.class_id, from));
               let to = clean(data.target_class_id);
+              if (to && !classById.has(to)) return [];
               if (!to) to = nextClass(allClasses, from);
               return rows.map((r) => ({ student_id: r.id, status: "ADMIS", to_class_id: to }));
             })();
@@ -614,11 +685,36 @@ export async function POST(req: NextRequest) {
           const status = clean(d.status, "ADMIS").toUpperCase();
           const rows = await tx.select().from(students).where(eq(students.id, studentId)).limit(1);
           const student = rows[0];
-          if (!student) { report.ERREUR += 1; continue; }
+          if (!student || student.school_id !== targetSchoolId) { report.ERREUR += 1; continue; }
 
           const prev = clean(student.status, "actif");
           const fromClass = student.class_id ?? null;
           const toClass = clean(d.to_class_id) || null;
+          if (toClass && !classById.has(toClass)) { report.ERREUR += 1; continue; }
+
+          // Année d'origine fiable : jamais recopiée automatiquement depuis schoolYear.
+          let previousSchoolYear: string | null = null;
+          const studentYear = clean(student.school_year);
+          if (studentYear && studentYear !== schoolYear) {
+            previousSchoolYear = studentYear;
+          } else {
+            const prevPromo = await tx
+              .select({ school_year: studentPromotions.school_year })
+              .from(studentPromotions)
+              .where(
+                and(
+                  eq(studentPromotions.student_id, studentId),
+                  isNull(studentPromotions.undone_at),
+                  ne(studentPromotions.status, "ANNULE"),
+                ),
+              )
+              .orderBy(desc(studentPromotions.created_at))
+              .limit(5);
+            const distinct = prevPromo
+              .map((p) => clean(p.school_year))
+              .find((y) => y && y !== schoolYear);
+            previousSchoolYear = distinct ?? null;
+          }
 
           if (status === "ADMIS" && toClass) {
             await tx.update(students).set({ class_id: toClass }).where(eq(students.id, studentId));
@@ -627,7 +723,6 @@ export async function POST(req: NextRequest) {
           } else if (status === "SORTI") {
             await tx.update(students).set({ class_id: null, status: "diplome" }).where(eq(students.id, studentId));
           }
-          // REDOUBLANT : aucun changement de classe (volontaire).
 
           await tx.insert(studentPromotions).values({
             id: `prm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -636,9 +731,10 @@ export async function POST(req: NextRequest) {
             to_class_id: status === "ADMIS" ? toClass : fromClass,
             status,
             school_year: schoolYear,
-            previous_school_year: clean(data.school_year) ? "" : schoolYear,
+            previous_school_year: previousSchoolYear,
             note: `${clean(d.note)} prev:${prev}`.trim(),
             batch_id: batchId,
+            school_id: student.school_id ?? targetSchoolId,
             created_by: session.userId,
             created_at: now,
             undone_at: null,

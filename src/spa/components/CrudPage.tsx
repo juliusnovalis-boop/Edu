@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Input,
@@ -32,7 +34,36 @@ import {
   TableRow,
 } from "./ui";
 import { EmptyState, LoadingRows, PageHeader } from "./ui-kit";
+import { useAuth } from "../lib/auth";
 import { useDeleteRow, useRows, useSaveRow, type TableName } from "../lib/data";
+
+/**
+ * Miroir UI strict de TABLE_POLICY (src/lib/server/data-policy.ts).
+ * Le serveur reste autoritaire : ce mapping ne fait que masquer les actions
+ * non autorisées pour le rôle connecté (aucune nouvelle permission inventée).
+ */
+export const TABLE_WRITE_PERMISSION: Partial<Record<TableName, string | null>> = {
+  provinces: "system.manage",
+  establishments: "schools.manage_own",
+  subjects: "subjects.manage",
+  classes: "classes.create",
+  events: "announcements.manage",
+  announcements: "announcements.manage",
+  assignments: "assignments.manage",
+  course_sessions: "classes.update",
+  students: null,
+  teachers: null,
+  grades: "grades.create",
+  attendance: "attendance.manage",
+  attendance_sessions: "attendance.manage",
+  attendance_qr_records: "attendance.manage",
+  digital_documents: "documents.manage",
+  notifications: "notifications.manage",
+  messages: "communication.use",
+  payments: "payments.manage",
+  qr_codes: "tools.manage",
+  automation_rules: "automation.manage",
+};
 
 export type Field = {
   name: string;
@@ -65,6 +96,15 @@ export function CrudPage<T extends { id: string }>({
   toolbar,
   header,
   createBlocked,
+  canCreate: canCreateProp,
+  canEdit: canEditProp,
+  canDelete: canDeleteProp,
+  onSave,
+  onDelete,
+  deleteTitle = "Supprimer cet enregistrement ?",
+  deleteDescription = "Cette action est irréversible.",
+  deleteActionLabel = "Supprimer",
+  rowActions,
 }: {
   table: TableName;
   title: string;
@@ -80,10 +120,33 @@ export function CrudPage<T extends { id: string }>({
   header?: (rows: T[]) => ReactNode;
   /** Réforme des comptes : masque la création directe (profil métier = création via Gestion des accès). */
   createBlocked?: string;
+  /** Restrictions UI explicites (couplées à TABLE_WRITE_PERMISSION et au RBAC serveur). */
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  /** Gestionnaires dédiés (ex. /api/students/directory, /api/teachers/directory — ANO-03). */
+  onSave?: (args: { id: string | null; values: Record<string, unknown> }) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
+  deleteTitle?: string;
+  deleteDescription?: string;
+  deleteActionLabel?: string;
+  /** Actions supplémentaires affichées avant Modifier/Supprimer sur chaque ligne. */
+  rowActions?: (row: T) => ReactNode;
 }) {
-  const { data, isLoading } = useRows<T>(table, { order, ascending });
+  const { can } = useAuth();
+  const queryClient = useQueryClient();
+  const writePerm = TABLE_WRITE_PERMISSION[table];
+  const hasWriteAccess = writePerm === undefined ? false : writePerm !== null && can(writePerm);
+  const canCreate = canCreateProp ?? hasWriteAccess;
+  const canEdit = canEditProp ?? hasWriteAccess;
+  const canDelete = canDeleteProp ?? hasWriteAccess;
+  const hasRowActions = Boolean(rowActions) || canEdit || canDelete;
+
+  const { data, isLoading, isError, error, refetch } = useRows<T>(table, { order, ascending });
   const save = useSaveRow(table, singular);
   const remove = useDeleteRow(table, singular);
+  const [customSaving, setCustomSaving] = useState(false);
+  const [customDeleting, setCustomDeleting] = useState(false);
 
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<T | null>(null);
@@ -106,7 +169,7 @@ export function CrudPage<T extends { id: string }>({
     setOpen(true);
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const values: Record<string, unknown> = {};
@@ -121,6 +184,20 @@ export function CrudPage<T extends { id: string }>({
           .filter(Boolean);
       else values[field.name] = value === "" ? null : value;
     }
+    if (onSave) {
+      setCustomSaving(true);
+      try {
+        await onSave({ id: editing?.id ?? null, values });
+        await queryClient.invalidateQueries({ queryKey: [table] });
+        setOpen(false);
+        setEditing(null);
+      } catch (e) {
+        toast.error("Erreur", { description: (e as Error).message });
+      } finally {
+        setCustomSaving(false);
+      }
+      return;
+    }
     save.mutate(
       { id: editing?.id ?? null, values },
       {
@@ -132,6 +209,26 @@ export function CrudPage<T extends { id: string }>({
     );
   }
 
+  async function confirmDelete() {
+    if (!pendingDelete || customDeleting) return;
+    const id = pendingDelete.id;
+    if (onDelete) {
+      setCustomDeleting(true);
+      try {
+        await onDelete(id);
+        await queryClient.invalidateQueries({ queryKey: [table] });
+        setPendingDelete(null);
+      } catch (e) {
+        toast.error("Erreur", { description: (e as Error).message });
+      } finally {
+        setCustomDeleting(false);
+      }
+      return;
+    }
+    remove.mutate(id);
+    setPendingDelete(null);
+  }
+
   const record = editing as Record<string, unknown> | null;
 
   return (
@@ -141,12 +238,12 @@ export function CrudPage<T extends { id: string }>({
         subtitle={subtitle}
         action={
           createBlocked ? (
-            <span className="text-xs text-muted-foreground">{createBlocked}</span>
-          ) : (
+            hasWriteAccess || writePerm === null ? <span className="text-xs text-muted-foreground">{createBlocked}</span> : undefined
+          ) : canCreate ? (
             <Button onClick={openCreate} className="rounded-full">
               <Plus className="mr-1 size-4" /> Nouveau
             </Button>
-          )
+          ) : undefined
         }
       />
 
@@ -166,6 +263,17 @@ export function CrudPage<T extends { id: string }>({
           <div className="p-6">
             <LoadingRows />
           </div>
+        ) : isError ? (
+          <div className="flex flex-col items-center justify-center gap-3 p-10 text-center">
+            <AlertTriangle className="size-8 text-destructive" />
+            <p className="font-semibold text-destructive">Impossible de charger les données ({title})</p>
+            <p className="max-w-md text-sm text-muted-foreground">
+              {error instanceof Error ? error.message : "Une erreur réseau ou serveur est survenue."}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              <RefreshCw className="mr-1.5 size-3.5" /> Réessayer
+            </Button>
+          </div>
         ) : filtered.length === 0 ? (
           <EmptyState icon={icon} title={`Aucun ${singular.toLowerCase()}`} description="Ajoutez un premier enregistrement pour commencer." />
         ) : (
@@ -178,7 +286,7 @@ export function CrudPage<T extends { id: string }>({
                       {column.header}
                     </TableHead>
                   ))}
-                  <TableHead className="w-28 text-right">Actions</TableHead>
+                  {hasRowActions && <TableHead className="w-28 text-right">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -189,14 +297,21 @@ export function CrudPage<T extends { id: string }>({
                         {column.render(row)}
                       </TableCell>
                     ))}
-                    <TableCell className="text-right">
-                      <Button variant="ghost" size="icon" aria-label="Modifier" onClick={() => openEdit(row)}>
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" aria-label="Supprimer" onClick={() => setPendingDelete(row)}>
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </TableCell>
+                    {hasRowActions && (
+                      <TableCell className="whitespace-nowrap text-right">
+                        {rowActions?.(row)}
+                        {canEdit && (
+                          <Button variant="ghost" size="icon" aria-label="Modifier" onClick={() => openEdit(row)}>
+                            <Pencil className="size-4" />
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button variant="ghost" size="icon" aria-label="Supprimer" onClick={() => setPendingDelete(row)}>
+                            <Trash2 className="size-4 text-destructive" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -256,7 +371,7 @@ export function CrudPage<T extends { id: string }>({
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Annuler
               </Button>
-              <Button type="submit" disabled={save.isPending}>
+              <Button type="submit" disabled={save.isPending || customSaving}>
                 Enregistrer
               </Button>
             </DialogFooter>
@@ -266,18 +381,13 @@ export function CrudPage<T extends { id: string }>({
 
       <AlertDialog open={pendingDelete !== null} onOpenChange={(next: boolean) => !next && setPendingDelete(null)}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Supprimer cet enregistrement ?</AlertDialogTitle>
-          <AlertDialogDescription>Cette action est irréversible.</AlertDialogDescription>
+          <AlertDialogTitle>{deleteTitle}</AlertDialogTitle>
+          <AlertDialogDescription>{deleteDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Annuler</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              if (pendingDelete) remove.mutate(pendingDelete.id);
-              setPendingDelete(null);
-            }}
-          >
-            Supprimer
+          <AlertDialogAction onClick={() => void confirmDelete()}>
+            {deleteActionLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialog>

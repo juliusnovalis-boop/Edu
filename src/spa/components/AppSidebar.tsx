@@ -37,6 +37,7 @@ import {
 import { PERM } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useAuth } from "../lib/auth";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
 import { LogoMark } from "./Brand";
 
 type NavItem = { title: string; url: string; icon: LucideIcon; permission?: string };
@@ -128,6 +129,7 @@ const BRAND_PALETTE = [
 
 export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can } = useAuth();
+  const { yearName, isLoading: yearLoading } = useActiveSchoolYear();
   const [closed, setClosed] = useState<Record<string, boolean>>({});
 
   const byUrl = useMemo(() => new Map(NAV_ITEMS.map((item) => [item.url, item])), []);
@@ -257,7 +259,9 @@ export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
           <span className="text-[9.5px] font-semibold uppercase tracking-[0.2em] text-white/45">
             Année
           </span>
-          <span className="tnum font-mono text-[10.5px] text-white/85">2026—2027</span>
+          <span className="tnum font-mono text-[10.5px] text-white/85">
+            {yearLoading ? "…" : (yearName ? yearName.replace("-", "—") : "Non définie")}
+          </span>
         </div>
         <div className="mt-1.5 flex items-baseline justify-between gap-2">
           <span className="text-[9.5px] font-semibold uppercase tracking-[0.2em] text-white/45">

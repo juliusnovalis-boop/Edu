@@ -449,8 +449,14 @@ export async function POST(request: NextRequest) {
     const now = new Date().toISOString();
     const id = randomUUID();
 
-    // school_id vient du serveur (session), jamais du frontend
-    const schoolId = session.user.schoolId;
+    // school_id vient du serveur (session), jamais du frontend.
+    // Un ADMIN ne peut pas créer de ressource GLOBAL.
+    const isSuper = session.user.role === "SUPER_ADMIN";
+    const schoolId = isSuper ? (session.user.schoolId ?? null) : session.user.schoolId;
+    if (!isSuper && !schoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à votre compte." }, { status: 403 });
+    }
+    const effectiveScope = isSuper ? (body.scope || (schoolId ? "ESTABLISHMENT" : "GLOBAL")) : "ESTABLISHMENT";
 
     try {
       const [created] = await db.insert(schema.knowledgeResources).values({
@@ -480,7 +486,7 @@ export async function POST(request: NextRequest) {
         rightsStatus: body.rightsStatus || "INSTITUTION_LICENSE",
         license: body.license,
         fileUrl: body.fileUrl,
-        scope: body.scope || (schoolId ? "ESTABLISHMENT" : "GLOBAL"),
+        scope: effectiveScope,
         schoolId: schoolId ?? undefined,
         createdBy: session.user.id,
         createdAt: now,
@@ -519,7 +525,7 @@ export async function POST(request: NextRequest) {
         rightsStatus: body.rightsStatus || "INSTITUTION_LICENSE",
         license: body.license,
         fileUrl: body.fileUrl,
-        scope: body.scope || (schoolId ? "ESTABLISHMENT" : "GLOBAL"),
+        scope: effectiveScope,
         schoolId: schoolId ?? undefined,
         createdBy: session.user.id,
         createdAt: now,
@@ -567,8 +573,11 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ error: "Ressource non trouvée" }, { status: 404 });
       }
 
-      if (existing.schoolId && existing.schoolId !== session.user.schoolId && session.user.role !== "ADMIN") {
+      if (existing.schoolId && existing.schoolId !== session.user.schoolId && session.user.role !== "SUPER_ADMIN") {
         return NextResponse.json({ error: "Non autorisé à modifier cette ressource" }, { status: 403 });
+      }
+      if (!existing.schoolId && session.user.role !== "SUPER_ADMIN") {
+        return NextResponse.json({ error: "Seul le Super Admin peut modifier une ressource globale" }, { status: 403 });
       }
 
       const [updated] = await db
@@ -647,8 +656,11 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ error: "Ressource non trouvée" }, { status: 404 });
       }
 
-      if (existing.schoolId && existing.schoolId !== session.user.schoolId && session.user.role !== "ADMIN") {
+      if (existing.schoolId && existing.schoolId !== session.user.schoolId && session.user.role !== "SUPER_ADMIN") {
         return NextResponse.json({ error: "Non autorisé à archiver cette ressource" }, { status: 403 });
+      }
+      if (!existing.schoolId && session.user.role !== "SUPER_ADMIN") {
+        return NextResponse.json({ error: "Seul le Super Admin peut archiver une ressource globale" }, { status: 403 });
       }
 
       await db

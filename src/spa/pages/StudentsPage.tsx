@@ -1,14 +1,46 @@
-import { Users } from "lucide-react";
+import { Users, Upload } from "lucide-react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { CrudPage } from "../components/CrudPage";
 import { ImportExport } from "../components/ImportExport";
+import { Button } from "../components/ui";
 import { Pill } from "../components/ui-kit";
+import { apiFetch } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { useRows } from "../lib/data";
-import { SCHOOL_YEAR, fullName, type SchoolClass, type Student } from "../lib/types";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
+import { fullName, type SchoolClass, type Student } from "../lib/types";
 
 export default function StudentsPage() {
+  const { can } = useAuth();
+  const { yearName } = useActiveSchoolYear();
   const classes = useRows<SchoolClass>("classes", { order: "name", ascending: true });
   const classOptions = (classes.data ?? []).map((i) => ({ value: i.id, label: i.name }));
   const classById = new Map((classes.data ?? []).map((i) => [i.id, i.name]));
+
+  async function saveStudent({ id, values }: { id: string | null; values: Record<string, unknown> }) {
+    if (!id) throw new Error("La création d'un élève se fait via Gestion des accès.");
+    const res = await apiFetch("/api/students/directory", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...values }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? "Impossible de mettre à jour la fiche élève.");
+    toast.success("Fiche élève mise à jour");
+  }
+
+  async function deactivateStudent(id: string) {
+    const res = await apiFetch("/api/students/directory", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string; ok?: boolean };
+    if (!res.ok || !data.ok) throw new Error(data.error ?? "Impossible de désactiver la fiche élève.");
+    toast.success("Fiche élève désactivée (historique conservé)");
+  }
+
   return (
     <CrudPage<Student>
       table="students"
@@ -17,11 +49,27 @@ export default function StudentsPage() {
       singular="Élève"
       icon={Users}
       createBlocked="La création d'un élève (compte + fiche) se fait via Gestion des accès."
-      toolbar={<ImportExport table="students" filename="eleves-edusync.csv" label="élève(s)" columns={[
-        { key: "first_name", label: "Prénom" }, { key: "last_name", label: "Nom" }, { key: "gender", label: "Genre" },
-        { key: "birth_date", label: "Date naissance" }, { key: "matricule", label: "Matricule" }, { key: "class_id", label: "Classe ID" },
-        { key: "parent_name", label: "Parent" }, { key: "parent_phone", label: "Téléphone" }, { key: "status", label: "Statut" },
-      ]} />}
+      canEdit={can("users.update")}
+      canDelete={can("users.delete")}
+      onSave={saveStudent}
+      onDelete={deactivateStudent}
+      deleteTitle="Désactiver cette fiche élève ?"
+      deleteDescription="La fiche passe au statut suspendu afin de préserver les notes, présences, paiements et liens parent-enfant."
+      deleteActionLabel="Désactiver"
+      toolbar={<div className="flex items-center gap-2">
+        <ImportExport table="students" disableImport filename="eleves-edugabon.csv" label="élève(s)" columns={[
+          { key: "first_name", label: "Prénom" }, { key: "last_name", label: "Nom" }, { key: "gender", label: "Genre" },
+          { key: "birth_date", label: "Date naissance" }, { key: "matricule", label: "Matricule" }, { key: "class_id", label: "Classe ID" },
+          { key: "parent_name", label: "Parent" }, { key: "parent_phone", label: "Téléphone" }, { key: "status", label: "Statut" },
+        ]} />
+        {can("users.create") && (
+          <Link to="/intake">
+            <Button variant="outline" size="sm">
+              <Upload className="mr-1.5 size-3.5" /> Import massif
+            </Button>
+          </Link>
+        )}
+      </div>}
       searchable={(r) => `${r.first_name} ${r.last_name} ${r.matricule ?? ""} ${r.parent_name ?? ""}`}
       fields={[
         { name: "first_name", label: "Prénom", required: true },
@@ -33,7 +81,7 @@ export default function StudentsPage() {
         { name: "parent_name", label: "Nom du parent" },
         { name: "parent_phone", label: "Téléphone parent", type: "tel" },
         { name: "parent_email", label: "E-mail parent", type: "email" },
-        { name: "school_year", label: "Année scolaire", defaultValue: SCHOOL_YEAR },
+        { name: "school_year", label: "Année scolaire", required: true, defaultValue: yearName ?? "" },
         { name: "status", label: "Statut", type: "select", defaultValue: "actif", options: [{ value: "actif", label: "Actif" }, { value: "suspendu", label: "Suspendu" }, { value: "transfere", label: "Transféré" }, { value: "diplome", label: "Diplômé" }] },
         { name: "address", label: "Adresse", type: "textarea", full: true },
       ]}

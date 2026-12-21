@@ -94,7 +94,15 @@ async function ollamaChatAdapter(messages: ChatMessages, model: string): Promise
   } catch (err) {
     if (err instanceof OllamaProviderError) {
       const mapped: Record<string, "RATE_LIMITED" | "PAID_OR_UNKNOWN_MODEL" | "PROVIDER_ERROR"> = { RATE_LIMITED: "RATE_LIMITED", MODEL_NOT_FOUND: "PAID_OR_UNKNOWN_MODEL" };
-      throw new AiGatewayError(mapped[err.code] ?? "PROVIDER_ERROR", err.message);
+      const gatewayCode = mapped[err.code] ?? "PROVIDER_ERROR";
+      const safeMsg =
+        gatewayCode === "RATE_LIMITED"
+          ? "Limite d'utilisation Ollama atteinte."
+          : gatewayCode === "PAID_OR_UNKNOWN_MODEL"
+            ? "Ce modèle n'est pas disponible sur Ollama Cloud."
+            : "Le fournisseur Ollama est temporairement indisponible.";
+      console.error("[ai-gateway] ollama error", { code: err.code });
+      throw new AiGatewayError(gatewayCode, safeMsg);
     }
     throw new AiGatewayError("PROVIDER_ERROR", "Le fournisseur Ollama est temporairement indisponible.");
   }
@@ -115,7 +123,15 @@ async function tokeninChatAdapter(messages: ChatMessages, model: string): Promis
   } catch (err) {
     if (err instanceof TokeninProviderError) {
       const mapped: Record<string, "RATE_LIMITED" | "PAID_OR_UNKNOWN_MODEL" | "PROVIDER_ERROR"> = { RATE_LIMITED: "RATE_LIMITED", MODEL_NOT_FOUND: "PAID_OR_UNKNOWN_MODEL" };
-      throw new AiGatewayError(mapped[err.code] ?? "PROVIDER_ERROR", err.message);
+      const gatewayCode = mapped[err.code] ?? "PROVIDER_ERROR";
+      const safeMsg =
+        gatewayCode === "RATE_LIMITED"
+          ? "Limite d'utilisation TOKEN FREE IA atteinte."
+          : gatewayCode === "PAID_OR_UNKNOWN_MODEL"
+            ? "Ce modèle n'est pas disponible sur TOKEN FREE IA."
+            : "Le fournisseur TOKEN FREE IA est temporairement indisponible.";
+      console.error("[ai-gateway] tokenin error", { code: err.code });
+      throw new AiGatewayError(gatewayCode, safeMsg);
     }
     throw new AiGatewayError("PROVIDER_ERROR", "Le fournisseur TOKEN FREE IA est temporairement indisponible.");
   }
@@ -127,7 +143,8 @@ async function geminiOcrAdapter(input: NonNullable<AiGatewayRequest["ocrInput"]>
     const grades = await geminiOcrGrades(input);
     return { content: JSON.stringify(grades), provider: "gemini", source: "gemini", model: GEMINI_VISION_MODEL, cached: false };
   } catch (err) {
-    throw new AiGatewayError("PROVIDER_ERROR", `Gemini OCR indisponible : ${(err as Error).message.slice(0, 200)}`);
+    console.error("[ai-gateway] gemini OCR error", { errorType: err instanceof Error ? err.name : typeof err });
+    throw new AiGatewayError("PROVIDER_ERROR", "Le service OCR Gemini est temporairement indisponible.");
   }
 }
 
@@ -139,17 +156,21 @@ async function geminiTranscribeAdapter(input: NonNullable<AiGatewayRequest["tran
     const text = await geminiTranscribe(buffer, input.mimeType);
     return { content: text, provider: "gemini", source: "gemini", model: GEMINI_TEXT_MODEL, cached: false };
   } catch (err) {
-    throw new AiGatewayError("PROVIDER_ERROR", `Gemini transcription indisponible : ${(err as Error).message.slice(0, 200)}`);
+    console.error("[ai-gateway] gemini transcribe error", { errorType: err instanceof Error ? err.name : typeof err });
+    throw new AiGatewayError("PROVIDER_ERROR", "Le service de transcription Gemini est temporairement indisponible.");
   }
 }
 
 /** Convertit une erreur du Router en erreur Gateway normalisée. */
 function normalizeRouterError(err: unknown): never {
   if (err instanceof AIRouterError) {
-    throw new AiGatewayError(
-      err.code === "PAID_OR_UNKNOWN_MODEL" ? "PAID_OR_UNKNOWN_MODEL" : "FREE_SERVICE_UNAVAILABLE",
-      err.message,
-    );
+    const code = err.code === "PAID_OR_UNKNOWN_MODEL" ? "PAID_OR_UNKNOWN_MODEL" : "FREE_SERVICE_UNAVAILABLE";
+    const safeMsg =
+      code === "PAID_OR_UNKNOWN_MODEL"
+        ? "Le modèle demandé n'est pas confirmé gratuit."
+        : "Aucun service IA gratuit compatible n'est disponible.";
+    console.error("[ai-gateway] router error", { code: err.code });
+    throw new AiGatewayError(code, safeMsg);
   }
   throw err;
 }

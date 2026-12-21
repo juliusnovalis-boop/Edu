@@ -27,7 +27,16 @@ export async function POST(req: NextRequest) {
     }
 
     const classId = body.classId ?? "";
-    const allStudents = await listRows("students", { order: "last_name", ascending: true, limit: 5000 });
+    const isSuper = guard.ctx.role === "SUPER_ADMIN";
+    if (!isSuper && !guard.ctx.schoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à votre compte." }, { status: 403 });
+    }
+    const allStudents = await listRows("students", {
+      order: "last_name",
+      ascending: true,
+      limit: 5000,
+      schoolId: isSuper ? null : guard.ctx.schoolId,
+    });
     const classStudents = allStudents.filter((s) => !classId || s.class_id === classId);
     if (classStudents.length === 0) {
       return NextResponse.json({ error: "Aucun élève dans cette classe pour la réconciliation." }, { status: 400 });
@@ -62,6 +71,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (error) {
     console.error("[ocr] erreur :", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne du service OCR." }, { status: 500 });
   }
 }

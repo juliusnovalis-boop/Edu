@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { aiGuard } from "@/lib/server/ai-guard";
 import { aiGateway, AiGatewayError } from "@/lib/server/ai-gateway";
 import { PERMISSIONS } from "@/lib/server/rbac";
@@ -78,8 +78,15 @@ export async function POST(
     return NextResponse.json({ result: response.content, provider: response.provider, cached: response.cached });
   } catch (e) {
     if (e instanceof AiGatewayError) {
-      return NextResponse.json({ error: `Service IA indisponible (${e.code}).` }, { status: 503 });
+      const status =
+        e.code === "QUOTA_EXCEEDED" || e.code === "RATE_LIMITED"
+          ? 429
+          : e.code === "PAID_OR_UNKNOWN_MODEL"
+            ? 400
+            : 503;
+      return NextResponse.json({ error: `Service IA indisponible (${e.code}).` }, { status });
     }
+    console.error("[api/tools]", e);
     return NextResponse.json({ error: "Erreur lors du traitement." }, { status: 500 });
   }
 }

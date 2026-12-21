@@ -38,6 +38,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(health);
   } catch (error) {
     console.error("[api/ai/health]", error);
-    return NextResponse.json({ status: "UNHEALTHY", error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ status: "UNHEALTHY", error: "Service IA indisponible." }, { status: 500 });
   }
 }

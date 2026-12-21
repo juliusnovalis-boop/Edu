@@ -1,24 +1,45 @@
 import { useMemo, useState } from "react";
-import { Trophy } from "lucide-react";
-import { PageHeader, Pill, SectionCard, EmptyState } from "../components/ui-kit";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
+import { AlertTriangle, RefreshCw, Trophy } from "lucide-react";
+import { PageHeader, Pill, SectionCard, EmptyState, LoadingRows } from "../components/ui-kit";
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
 import { useRows } from "../lib/data";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
 import { rankStudents } from "../lib/grades";
-import { SCHOOL_YEAR, TERMS, TERM_KEYS, fullName, mention, type Grade, type SchoolClass, type Student, type Subject } from "../lib/types";
+import { TERMS, TERM_KEYS, fullName, mention, type Grade, type SchoolClass, type Student, type Subject } from "../lib/types";
 
 export default function RankingPage() {
   const students = useRows<Student>("students");
   const classes = useRows<SchoolClass>("classes", { order: "name", ascending: true });
   const subjects = useRows<Subject>("subjects");
   const grades = useRows<Grade>("grades");
+  const { yearName, isLoading: yearLoading } = useActiveSchoolYear();
   const [classId, setClassId] = useState("all");
   const [term, setTerm] = useState("all");
+
+  const isLoading = students.isLoading || classes.isLoading || subjects.isLoading || grades.isLoading;
+  const isError = students.isError || classes.isError || subjects.isError || grades.isError;
+  const errorMsg = [students.error, classes.error, subjects.error, grades.error]
+    .find((e) => e instanceof Error)
+    ?.message;
+
+  function retryAll() {
+    void students.refetch();
+    void classes.refetch();
+    void subjects.refetch();
+    void grades.refetch();
+  }
 
   const ranked = useMemo(() => {
     const list = (students.data ?? []).filter((s) => classId === "all" || s.class_id === classId);
     return rankStudents(list, grades.data ?? [], subjects.data ?? [], term);
   }, [students.data, classId, grades.data, subjects.data, term]);
+
+  const yearLabel = yearLoading
+    ? "Chargement de l'année scolaire…"
+    : yearName
+      ? `Année scolaire ${yearName}`
+      : "Aucune année scolaire active";
 
   return (
     <div className="mx-auto max-w-[1100px]">
@@ -40,8 +61,19 @@ export default function RankingPage() {
         </Select>
       </div>
 
-      <SectionCard title={`Classement — ${classId === "all" ? "Toutes classes" : (classes.data ?? []).find((c) => c.id === classId)?.name ?? ""}`} description={`Année scolaire ${SCHOOL_YEAR}`}>
-        {ranked.length === 0 ? (
+      <SectionCard title={`Classement — ${classId === "all" ? "Toutes classes" : (classes.data ?? []).find((c) => c.id === classId)?.name ?? ""}`} description={yearLabel}>
+        {isLoading ? (
+          <LoadingRows />
+        ) : isError ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <AlertTriangle className="size-8 text-destructive" />
+            <p className="font-semibold text-destructive">Impossible de charger le classement</p>
+            <p className="max-w-md text-sm text-muted-foreground">{errorMsg ?? "Erreur réseau ou serveur."}</p>
+            <Button variant="outline" size="sm" onClick={retryAll}>
+              <RefreshCw className="mr-1.5 size-3.5" /> Réessayer
+            </Button>
+          </div>
+        ) : ranked.length === 0 ? (
           <EmptyState icon={Trophy} title="Aucun classement" description="Aucune note pour ce filtre." />
         ) : (
           <div className="overflow-x-auto">

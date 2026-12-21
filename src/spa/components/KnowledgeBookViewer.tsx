@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X, FileText, Maximize, Download, Loader2, AlertTriangle } from "lucide-react";
 import { cn } from "../lib/utils";
+import { apiFetch } from "../lib/api";
 
 /**
  * Visionneuse PDF intégrée — ressources LOCALES autorisées (READ_IN_EDUSYNC).
@@ -30,7 +31,7 @@ export default function KnowledgeBookViewer({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/knowledge/file/${resourceId}`, { method: "GET" });
+        const res = await apiFetch(`/api/knowledge/file/${resourceId}`, { method: "GET" });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           setError((data as { error?: string }).error ?? "Impossible de charger le document.");

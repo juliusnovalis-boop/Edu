@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { AppRole, Establishment } from "./types";
 import type { AppEnvironment } from "./environment";
 import { currentEnvironment } from "./environment";
-import { apiFetch } from "./api";
+import { apiFetch, clearDemoBearerToken, getDemoBearerToken, setDemoBearerToken } from "./api";
 
 /**
  * Session applicative EduGabon (frontend).
@@ -47,7 +47,7 @@ export const DEFAULT_ESTABLISHMENT: Establishment = {
   email: "contact@leonmba.ga",
   type: "mixte",
   director_name: "M. OBIANG ESSONO",
-  school_year: "2025-2026",
+  school_year: "",
   status: "actif",
   created_at: new Date().toISOString(),
 };
@@ -127,6 +127,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               /* ignore */
             }
           }
+        } else if (res.status === 401) {
+          clearDemoBearerToken();
         }
       } catch {
         /* hors ligne / indispo */
@@ -153,11 +155,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ identifier, password }),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok: boolean; session?: SessionPayload; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { ok: boolean; token?: string; session?: SessionPayload; error?: string };
     if (!res.ok || !data.ok || !data.session) {
       throw new Error(data.error ?? "Identifiants incorrects.");
     }
-    // Le serveur pose le cookie HttpOnly ; on ne stocke aucun jeton ici.
+    // En production : cookie HttpOnly uniquement.
+    // En mode démo : repli Bearer limité à l'onglet (sessionStorage) afin que
+    // les requêtes fetch() fonctionnent dans l'iframe cross-site Arena.
+    if (data.session.environment === "demo" && data.token) {
+      setDemoBearerToken(data.token);
+    } else {
+      clearDemoBearerToken();
+    }
     persist(buildSession(data.session));
   }
 
@@ -167,20 +176,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ full_name: fullName, email, password }),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok: boolean; session?: SessionPayload; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { ok: boolean; token?: string; session?: SessionPayload; error?: string };
     if (!res.ok || !data.ok || !data.session) {
       throw new Error(data.error ?? "Inscription impossible.");
+    }
+    if (data.session.environment === "demo" && data.token) {
+      setDemoBearerToken(data.token);
+    } else {
+      clearDemoBearerToken();
     }
     persist(buildSession(data.session));
   }
 
   async function signOut() {
-    // Révocation serveur + suppression du cookie, puis nettoyage local.
+    // Révocation serveur + suppression du cookie + nettoyage du jeton démo d'onglet.
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
     } catch {
       /* ignore */
     }
+    clearDemoBearerToken();
     try {
       localStorage.removeItem(storageKey());
     } catch {
@@ -190,8 +205,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function authHeaders(): Record<string, string> {
-    // Aucun jeton à injecter : l'authentification repose sur le cookie HttpOnly.
-    return {};
+    // En production : aucun jeton JS (cookie HttpOnly uniquement).
+    // En mode démo : transmet le jeton Bearer si présent (repli iframe cross-site).
+    const token = getDemoBearerToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
   }
 
   async function authedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {

@@ -39,7 +39,16 @@ export default function AppLayout() {
   const roleLabel = ROLE_LABELS[session.role] ?? "Utilisateur";
 
   return (
-    <div className="flex min-h-screen w-full">
+    <div
+      className="flex min-h-screen w-full"
+      style={{
+        backgroundColor: "var(--background)",
+        backgroundImage: 'url("/images/paper-texture.jpg?v=3")',
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
+      }}
+    >
       <ScrollProgress />
       <ClickSpark />
 

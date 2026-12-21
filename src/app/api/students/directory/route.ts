@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { appUsers, students } from "@/db/schema";
+import { appUsers, classes, students } from "@/db/schema";
 import { getSessionActor, createStudentFiche } from "@/lib/server/auth";
+import { logAudit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { PERMISSIONS, ROLES, can, normalizeRole } from "@/lib/server/rbac";
 
 export const dynamic = "force-dynamic";
@@ -51,8 +52,12 @@ export async function GET(req: NextRequest) {
       .leftJoin(students, eq(appUsers.id, students.user_id))
       .where(and(eq(appUsers.role, ROLES.STUDENT), isNull(students.user_id), ...(schoolFilter ? [schoolFilter] : [])));
 
-    // 2) Fiches orphelines historiques (user_id null) → « À réconcilier ».
-    const orphanRows = await db.select().from(students).where(isNull(students.user_id));
+    // 2) Fiches orphelines historiques (user_id null) → « À réconcilier » (isolées par établissement).
+    const orphanRows = isSuper
+      ? await db.select().from(students).where(isNull(students.user_id))
+      : actor.schoolId
+        ? await db.select().from(students).where(and(isNull(students.user_id), eq(students.school_id, actor.schoolId)))
+        : [];
 
     const unlinked: DirectoryAccount[] = unlinkedRows.map((a) => ({
       id: a.id,
@@ -64,7 +69,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ unlinked, orphanFiches: orphanRows });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[api/students/directory] GET", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }
 
@@ -102,26 +108,59 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Accès refusé : hors établissement." }, { status: 403 });
     }
 
-    // Un seul compte → une seule fiche (user_id UNIQUE).
-    const existing = await db.select({ id: students.id }).from(students).where(eq(students.user_id, accountId)).limit(1);
-    if (existing.length) {
-      return NextResponse.json({ error: "Ce compte dispose déjà d'une fiche élève." }, { status: 409 });
+    const targetSchoolId = account.school_id ?? auth.actor.schoolId ?? null;
+    const requestedClassId = body.class_id ? String(body.class_id).trim() : null;
+    if (requestedClassId) {
+      const [cls] = await db
+        .select({ id: classes.id, school_id: classes.school_id })
+        .from(classes)
+        .where(eq(classes.id, requestedClassId))
+        .limit(1);
+      if (!cls) {
+        return NextResponse.json({ error: "Classe introuvable." }, { status: 404 });
+      }
+      if (!isSuper) {
+        if (!targetSchoolId || !cls.school_id || cls.school_id !== targetSchoolId) {
+          return NextResponse.json(
+            { error: "Accès refusé : classe hors de votre établissement." },
+            { status: 403 },
+          );
+        }
+      } else if (targetSchoolId && cls.school_id && cls.school_id !== targetSchoolId) {
+        return NextResponse.json(
+          { error: "La classe appartient à un autre établissement." },
+          { status: 400 },
+        );
+      }
     }
 
-        const created = await createStudentFiche(db, {
-      user_id: accountId,
-      first_name: body.first_name ? String(body.first_name).trim() : "",
-      last_name: body.last_name ? String(body.last_name).trim() : "",
-      gender: body.gender ? String(body.gender).trim() : null,
-      birth_date: body.birth_date ? String(body.birth_date).trim() : null,
-      matricule: body.matricule ? String(body.matricule).trim() : null,
-      class_id: body.class_id ? String(body.class_id).trim() : null,
-      school_year: body.school_year ? String(body.school_year).trim() : null,
-      status: body.status ? String(body.status).trim() : "actif",
+    // Un seul compte → une seule fiche (user_id UNIQUE), vérifié et inséré en transaction.
+    const result = await db.transaction(async (tx) => {
+      const existing = await tx.select({ id: students.id }).from(students).where(eq(students.user_id, accountId)).limit(1);
+      if (existing.length) {
+        return { conflict: true as const };
+      }
+      const created = await createStudentFiche(tx, {
+        user_id: accountId,
+        school_id: targetSchoolId,
+        first_name: body.first_name ? String(body.first_name).trim() : "",
+        last_name: body.last_name ? String(body.last_name).trim() : "",
+        gender: body.gender ? String(body.gender).trim() : null,
+        birth_date: body.birth_date ? String(body.birth_date).trim() : null,
+        matricule: body.matricule ? String(body.matricule).trim() : null,
+        class_id: requestedClassId,
+        school_year: body.school_year ? String(body.school_year).trim() : null,
+        status: body.status ? String(body.status).trim() : "actif",
+      });
+      return { conflict: false as const, created };
     });
-    return NextResponse.json(created, { status: 201 });
+    if (result.conflict) {
+      return NextResponse.json({ error: "Ce compte dispose déjà d'une fiche élève." }, { status: 409 });
+    }
+    return NextResponse.json(result.created, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[api/students/directory] POST", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }
 
@@ -139,7 +178,11 @@ export async function PATCH(req: NextRequest) {
     }
 
     // La fiche doit être orpheline (user_id null) pour être réconciliable.
-    const fiches = await db.select({ id: students.id, user_id: students.user_id }).from(students).where(eq(students.id, studentId)).limit(1);
+    const fiches = await db
+      .select({ id: students.id, user_id: students.user_id, school_id: students.school_id })
+      .from(students)
+      .where(eq(students.id, studentId))
+      .limit(1);
     const fiche = fiches[0];
     if (!fiche) return NextResponse.json({ error: "Fiche introuvable." }, { status: 404 });
     if (fiche.user_id) {
@@ -159,16 +202,168 @@ export async function PATCH(req: NextRequest) {
     if (!isSuper && account.school_id !== auth.actor.schoolId) {
       return NextResponse.json({ error: "Accès refusé : hors établissement." }, { status: 403 });
     }
+    if (!isSuper && fiche.school_id && fiche.school_id !== auth.actor.schoolId) {
+      return NextResponse.json({ error: "Accès refusé : fiche hors de votre établissement." }, { status: 403 });
+    }
 
     const alreadyLinked = await db.select({ id: students.id }).from(students).where(eq(students.user_id, accountId)).limit(1);
     if (alreadyLinked.length) {
       return NextResponse.json({ error: "Ce compte dispose déjà d'une fiche élève." }, { status: 409 });
     }
 
-    const [updated] = await db.update(students).set({ user_id: accountId }).where(eq(students.id, studentId)).returning();
+    const [updated] = await db
+      .update(students)
+      .set({ user_id: accountId, school_id: fiche.school_id ?? account.school_id ?? auth.actor.schoolId ?? null })
+      .where(eq(students.id, studentId))
+      .returning();
     return NextResponse.json(updated);
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[api/students/directory] PATCH", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
+  }
+}
+
+/**
+ * ANO-03 — Mise à jour d'une fiche élève via la route dédiée (permissions + isolation école + class_id).
+ * Ne modifie jamais `school_id` ni `user_id` silencieusement.
+ */
+export async function PUT(req: NextRequest) {
+  const actor = await getSessionActor(req);
+  if (!actor) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  if (!can(actor.role, PERMISSIONS.USERS_UPDATE)) {
+    return NextResponse.json({ error: "Accès refusé : modification de fiche élève réservée à l'administration." }, { status: 403 });
+  }
+  const isSuper = normalizeRole(actor.role) === ROLES.SUPER_ADMIN;
+
+  try {
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const id = String(body.id ?? "").trim();
+    if (!id) return NextResponse.json({ error: "Identifiant de fiche élève requis." }, { status: 400 });
+
+    const [current] = await db.select().from(students).where(eq(students.id, id)).limit(1);
+    if (!current) return NextResponse.json({ error: "Fiche élève introuvable." }, { status: 404 });
+
+    if (!isSuper && (!actor.schoolId || current.school_id !== actor.schoolId)) {
+      return NextResponse.json({ error: "Accès refusé : élève hors de votre établissement." }, { status: 403 });
+    }
+    if (body.school_id !== undefined && String(body.school_id ?? "") !== String(current.school_id ?? "")) {
+      return NextResponse.json(
+        { error: "Modification de l'établissement interdite depuis le répertoire des élèves." },
+        { status: 403 },
+      );
+    }
+
+    const ALLOWED_STATUS = new Set(["actif", "suspendu", "transfere", "diplome"]);
+    const patch: Record<string, unknown> = {};
+    const strField = (key: string) => {
+      if (!(key in body)) return;
+      const v = body[key];
+      patch[key] = v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim();
+    };
+    strField("first_name");
+    strField("last_name");
+    strField("gender");
+    strField("birth_date");
+    strField("matricule");
+    strField("parent_name");
+    strField("parent_phone");
+    strField("parent_email");
+    strField("address");
+    strField("school_year");
+
+    if ("status" in body) {
+      const nextStatus = String(body.status ?? "").trim();
+      if (!ALLOWED_STATUS.has(nextStatus)) {
+        return NextResponse.json({ error: "Statut élève invalide." }, { status: 400 });
+      }
+      patch.status = nextStatus;
+    }
+
+    if ("class_id" in body) {
+      const rawClassId = body.class_id ? String(body.class_id).trim() : null;
+      if (rawClassId) {
+        const [cls] = await db
+          .select({ id: classes.id, school_id: classes.school_id })
+          .from(classes)
+          .where(eq(classes.id, rawClassId))
+          .limit(1);
+        if (!cls) return NextResponse.json({ error: "Classe introuvable." }, { status: 404 });
+        if (!isSuper) {
+          if (!current.school_id || !cls.school_id || cls.school_id !== current.school_id) {
+            return NextResponse.json({ error: "Accès refusé : classe hors de votre établissement." }, { status: 403 });
+          }
+        } else if (current.school_id && cls.school_id && cls.school_id !== current.school_id) {
+          return NextResponse.json({ error: "La classe appartient à un autre établissement." }, { status: 400 });
+        }
+      }
+      patch.class_id = rawClassId;
+    }
+
+    if (!Object.keys(patch).length) {
+      return NextResponse.json({ error: "Aucune modification fournie." }, { status: 400 });
+    }
+
+    const [updated] = await db.update(students).set(patch).where(eq(students.id, id)).returning();
+    await logAudit({
+      actor_id: actor.userId,
+      actor_role: actor.role,
+      action: AUDIT_ACTIONS.USER_UPDATED,
+      target_id: id,
+      school_id: updated.school_id ?? null,
+      metadata: { entity: "student", fields: Object.keys(patch) },
+    });
+    return NextResponse.json(updated);
+  } catch (error) {
+    console.error("[api/students/directory] PUT", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
+  }
+}
+
+/**
+ * ANO-03 — Désactivation logique d'une fiche élève (préserve les notes, présences,
+ * paiements et liens parent-enfant — aucune suppression physique destructive).
+ */
+export async function DELETE(req: NextRequest) {
+  const actor = await getSessionActor(req);
+  if (!actor) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  if (!can(actor.role, PERMISSIONS.USERS_DELETE)) {
+    return NextResponse.json({ error: "Accès refusé : désactivation réservée à l'administration." }, { status: 403 });
+  }
+  const isSuper = normalizeRole(actor.role) === ROLES.SUPER_ADMIN;
+
+  try {
+    const body = (await req.json().catch(() => ({}))) as { id?: string };
+    const id = String(body.id ?? new URL(req.url).searchParams.get("id") ?? "").trim();
+    if (!id) return NextResponse.json({ error: "Identifiant de fiche élève requis." }, { status: 400 });
+
+    const [current] = await db
+      .select({ id: students.id, school_id: students.school_id, status: students.status })
+      .from(students)
+      .where(eq(students.id, id))
+      .limit(1);
+    if (!current) return NextResponse.json({ error: "Fiche élève introuvable." }, { status: 404 });
+    if (!isSuper && (!actor.schoolId || current.school_id !== actor.schoolId)) {
+      return NextResponse.json({ error: "Accès refusé : élève hors de votre établissement." }, { status: 403 });
+    }
+
+    const [updated] = await db
+      .update(students)
+      .set({ status: "suspendu" })
+      .where(eq(students.id, id))
+      .returning();
+
+    await logAudit({
+      actor_id: actor.userId,
+      actor_role: actor.role,
+      action: AUDIT_ACTIONS.USER_SUSPENDED,
+      target_id: id,
+      school_id: current.school_id ?? null,
+      metadata: { entity: "student", previous_status: current.status, logical_delete: true },
+    });
+    return NextResponse.json({ ok: true, id, status: updated.status, archived: true });
+  } catch (error) {
+    console.error("[api/students/directory] DELETE", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }
 

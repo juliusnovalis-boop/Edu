@@ -1,24 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Archivo, JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-/*
- * Polices auto-hébergées par next/font (fichiers woff2 livrés avec le
- * build) : aucune requête externe au démarrage, aucun FOUT, aucune
- * dépendance réseau côté navigateur.
- *
- * Identité EduGabon (EduGabon-brand-kit.zip) : « Helvetica Neue, Helvetica,
- * Arial » est la famille de référence — Archivo (grotesque variable jusqu'à
- * 900) sert de repli universel et porte les titres en 800.
+/* Typographie de marque : Helvetica Neue, Helvetica, Arial, sans-serif.
+ * JetBrains Mono reste auto-hébergée uniquement pour les données tabulaires.
  */
-const archivo = Archivo({
-  subsets: ["latin"],
-  weight: "variable",
-  variable: "--font-archivo",
-  display: "swap",
-});
-
 const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
   weight: "variable",
@@ -48,8 +35,9 @@ export const metadata: Metadata = {
     icon: [
       { url: "/brand/EduGabon-icon.svg", type: "image/svg+xml" },
       { url: "/brand/EduGabon-icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/brand/EduGabon-icon-1024.png", sizes: "1024x1024", type: "image/png" },
     ],
-    apple: "/brand/EduGabon-icon-512.png",
+    apple: "/brand/EduGabon-icon-1024.png",
   },
 };
 
@@ -61,8 +49,18 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="fr" className={`${archivo.variable} ${jetbrains.variable}`}>
-      <body className="antialiased">
+    <html lang="fr" className={`${jetbrains.variable}`}>
+      <body
+        className="antialiased"
+        style={{
+          backgroundColor: "#F7F3EA",
+          backgroundImage: 'url("/images/paper-texture.jpg?v=3")',
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          backgroundRepeat: "no-repeat",
+          backgroundAttachment: "scroll",
+        }}
+      >
         {/* Thème appliqué avant peinture : aucun clignotement. */}
         <script
           dangerouslySetInnerHTML={{

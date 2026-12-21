@@ -28,12 +28,17 @@ export async function POST(req: NextRequest) {
     const term = body.term ?? "T1";
     const focus = body.focus ?? "";
 
+    const isSuper = guard.ctx.role === "SUPER_ADMIN";
+    if (!isSuper && !guard.ctx.schoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à votre compte." }, { status: 403 });
+    }
+    const sc = isSuper ? null : guard.ctx.schoolId;
     const [students, subjects, grades, attendance, payments] = await Promise.all([
-      listRows("students"),
-      listRows("subjects"),
-      listRows("grades"),
-      listRows("attendance"),
-      listRows("payments"),
+      listRows("students", { schoolId: sc }),
+      listRows("subjects", { schoolId: sc }),
+      listRows("grades", { schoolId: sc }),
+      listRows("attendance", { schoolId: sc }),
+      listRows("payments", { schoolId: sc }),
     ]);
 
     const dataContext = buildDataContext({
@@ -106,6 +111,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (error) {
     console.error("[api/ai]", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne du service IA." }, { status: 500 });
   }
 }

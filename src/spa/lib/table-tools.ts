@@ -1,18 +1,47 @@
 // Conversions CSV / JSON / tableur côté navigateur.
+import { sanitizeCsvCell, stripUtf8Bom } from "./csv";
 
-/** CSV → tableur : génère un fichier .xls (table HTML) ouvrable dans Excel. */
-export function csvToExcelHtml(csv: string): { url: string; name: string } {
-  const rows = parseCsv(csv);
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const html =
+function escapeHtmlCell(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Construit une table HTML compatible Excel en appliquant les DEUX protections :
+ * 1. Neutralisation d'injection de formules tableur (CWE-1236) sur =, +, -, @
+ *    (y compris après espaces, tabulations, espaces insécables ou caractères de contrôle).
+ * 2. Échappement HTML complet (&, <, >, ", ').
+ */
+export function buildSafeExcelHtml(csv: string): string {
+  const rows = parseCsv(stripUtf8Bom(csv));
+  return (
     `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>` +
     `<table border="1">` +
     rows
-      .map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
+      .map((r) =>
+        `<tr>${r
+          .map((raw) => {
+            const safe = sanitizeCsvCell(raw);
+            const neutralized = safe !== raw;
+            const style = neutralized ? ` style="mso-number-format:'\\@'"` : "";
+            return `<td${style}>${escapeHtmlCell(safe)}</td>`;
+          })
+          .join("")}</tr>`,
+      )
       .join("") +
-    `</table></body></html>`;
+    `</table></body></html>`
+  );
+}
+
+/** CSV → tableur : génère un fichier .xls (table HTML) ouvrable dans Excel. */
+export function csvToExcelHtml(csv: string): { url: string; name: string } {
+  const html = buildSafeExcelHtml(csv);
   return {
-    url: URL.createObjectURL(new Blob([html], { type: "application/vnd.ms-excel" })),
+    url: URL.createObjectURL(new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" })),
     name: "converted.xls",
   };
 }
