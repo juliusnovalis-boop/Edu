@@ -78,15 +78,19 @@ export default function AuthPage() {
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">
       {/* ───────────────────────── Volet marque ───────────────────────── */}
       <section className="gradient-primary relative hidden overflow-hidden lg:flex lg:flex-col">
-        <img
-          src="/images/hero-school.jpg"
-          alt=""
-          aria-hidden="true"
-          className="absolute inset-0 size-full object-cover object-center opacity-50 mix-blend-luminosity"
-        />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-tr from-[var(--brand-scrim)] via-[var(--brand-scrim)]/75 to-transparent"
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              "repeating-linear-gradient(0deg, rgba(247,243,234,0.045) 0 1px, transparent 1px 44px), repeating-linear-gradient(90deg, rgba(247,243,234,0.045) 0 1px, transparent 1px 44px), radial-gradient(90% 60% at 85% 15%, rgba(14,143,110,0.28) 0%, transparent 65%)",
+          }}
+        />
+        <img
+          src="/brand/EduGabon-icon.svg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-16 -right-16 size-80 object-contain opacity-[0.07]"
         />
 
         <div className="relative flex h-full flex-col justify-between p-12">
@@ -124,14 +128,23 @@ export default function AuthPage() {
               tone="chalk"
               className="size-32 shrink-0 animate-stamp"
               top="ÉTABLISSEMENT SCOLAIRE"
-              bottom="ACCÈS SÉCURISÉ · EDUSYNC"
+              bottom="GESTION SCOLAIRE"
             />
           </div>
         </div>
       </section>
 
       {/* ───────────────────────── Volet papier ───────────────────────── */}
-      <section className="flex items-center justify-center px-6 py-14 sm:px-10">
+      <section
+        className="flex items-center justify-center px-6 py-14 sm:px-10"
+        style={{
+          backgroundColor: "var(--background)",
+          backgroundImage: 'url("/images/paper-texture.jpg?v=3")',
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          backgroundRepeat: "no-repeat",
+        }}
+      >
         <div className="w-full max-w-[27rem]">
           <div className="mb-9 flex items-center justify-between gap-4 lg:hidden">
             <Wordmark />

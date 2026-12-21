@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/ui-kit";
 import { useAuth } from "../lib/auth";
+import { apiFetch } from "../lib/api";
 import { cn } from "../lib/utils";
 import {
   GEO_LEVELS, SUBJECTS, SCHOOL_LEVELS,
@@ -215,7 +216,7 @@ export default function KnowledgePage() {
       if (sourceType) params.set("source_type", sourceType);
       if (geo) params.set("geo", geo);
       if (rights) params.set("rights", rights);
-      const res = await fetch("/api/knowledge?" + params.toString());
+      const res = await apiFetch("/api/knowledge?" + params.toString());
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Erreur serveur");
       const data = (await res.json()) as { items?: KnowledgeItem[] };
       // Normalisation défensive : la page ne doit jamais crasher si une ressource
@@ -255,7 +256,7 @@ export default function KnowledgePage() {
       return next;
     });
     // Consigne serveur silencieuse.
-    fetch("/api/knowledge/history", {
+    apiFetch("/api/knowledge/history", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ resource_id: item.id, action: item.access_status === "external" ? "EXTERNAL_OPEN" : "OPEN" }),
@@ -428,7 +429,7 @@ return (
           onEdit={canManage ? () => { setEditing(selected); setSelected(null); setShowForm(true); } : undefined}
           onRead={selected.origin === "local" && (selected.access_status === "READ_IN_EDUSYNC" || selected.access_status === "DOWNLOAD_IN_EDUSYNC") ? () => startRead(selected) : undefined}
           onArchive={canManage && selected.origin === "local" ? async () => {
-            const res = await fetch(`/api/knowledge?id=${encodeURIComponent(selected.id)}`, { method: "DELETE" });
+            const res = await apiFetch(`/api/knowledge?id=${encodeURIComponent(selected.id)}`, { method: "DELETE" });
             if (res.ok) { setSelected(null); await reload(); } else {
               const d = await res.json().catch(() => ({}));
               window.alert((d as { error?: string }).error ?? "Impossible d'archiver.");
@@ -744,7 +745,7 @@ function ResourceForm({ initial, onClose, onSaved }: {
     };
     if (initial?.id) payload.id = initial.id;
     try {
-      const res = await fetch("/api/knowledge", {
+      const res = await apiFetch("/api/knowledge", {
         method: initial ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

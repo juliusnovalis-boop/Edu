@@ -147,12 +147,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(rows);
     }
 
-    // source === "access" : ai_access_logs sans school_id → SUPER_ADMIN uniquement.
-    if (!isSuperAdmin) {
-      return NextResponse.json(
-        { error: "Journal d'accès IA global : consultation réservée au Super Admin." },
-        { status: 403 },
-      );
+    // source === "access" : ai_access_logs est désormais isolé par school_id.
+    if (!isSuperAdmin && !guard.ctx.schoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à ce compte." }, { status: 403 });
     }
 
     let resourceFilter = url.searchParams.get("resource");
@@ -166,6 +163,7 @@ export async function GET(req: NextRequest) {
     }
 
     const conditions: SQL[] = [];
+    if (!isSuperAdmin) conditions.push(eq(aiAccessLogs.school_id, guard.ctx.schoolId as string));
     if (roleFilter) conditions.push(eq(aiAccessLogs.role, roleFilter));
     if (resourceFilter) conditions.push(eq(aiAccessLogs.resource, resourceFilter));
     if (grantedFilter) conditions.push(eq(aiAccessLogs.granted, grantedFilter === "true"));
@@ -175,6 +173,7 @@ export async function GET(req: NextRequest) {
     const rows = await db
       .select({
         id: aiAccessLogs.id,
+        schoolId: aiAccessLogs.school_id,
         userId: aiAccessLogs.user_id,
         role: aiAccessLogs.role,
         resource: aiAccessLogs.resource,
@@ -191,6 +190,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(rows);
   } catch (error) {
     console.error("[api/ai/audit]", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }

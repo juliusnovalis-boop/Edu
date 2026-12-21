@@ -95,6 +95,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, reset, inserted });
   } catch (error) {
     console.error("[seed]", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne lors de l'initialisation." }, { status: 500 });
   }
 }

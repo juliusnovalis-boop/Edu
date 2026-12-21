@@ -24,13 +24,14 @@ export interface AiGuardError { ok: false; error: string; status: number; }
 export type AiGuardResponse = AiGuardResult | AiGuardError;
 
 export async function logAiAccess(opts: {
-  userId: string; role: string; resource: string; action: string;
+  userId: string; role: string; schoolId?: string | null; resource: string; action: string;
   permission: string; granted: boolean; environment: "demo" | "production";
 }) {
   try {
     await db.insert(aiAccessLogs).values({
       id: `${opts.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      user_id: opts.userId, role: opts.role, resource: opts.resource, action: opts.action,
+      user_id: opts.userId, role: opts.role, school_id: opts.schoolId ?? null,
+      resource: opts.resource, action: opts.action,
       permission: opts.permission, granted: opts.granted, created_at: new Date().toISOString(),
     });
   } catch { /* ne doit jamais casser la demande */ }
@@ -45,20 +46,20 @@ export async function aiGuard(
   try {
     const session: VerifiedSession | null = await verifySession(req);
     if (!session) {
-      await logAiAccess({ userId: "anonymous", role: "anonymous", resource, action, permission, granted: false, environment: "production" });
+      await logAiAccess({ userId: "anonymous", role: "anonymous", schoolId: null, resource, action, permission, granted: false, environment: "production" });
       return { ok: false, error: "Authentification requise", status: 401 };
     }
 
     const declared = detectEnvironment(req);
     if (declared !== null && declared !== session.environment) {
-      await logAiAccess({ userId: session.userId, role: session.role, resource, action, permission, granted: false, environment: session.environment });
+      await logAiAccess({ userId: session.userId, role: session.role, schoolId: session.schoolId, resource, action, permission, granted: false, environment: session.environment });
       return { ok: false, error: "Incohérence d'environnement (DEMO ≠ OFFICIEL)", status: 403 };
     }
 
     const environment: "demo" | "production" = session.environment === "demo" ? "demo" : "production";
     const hasPerm = can(session.role, permission) || session.permissions.includes(permission);
     if (!hasPerm) {
-      await logAiAccess({ userId: session.userId, role: session.role, resource, action, permission, granted: false, environment });
+      await logAiAccess({ userId: session.userId, role: session.role, schoolId: session.schoolId, resource, action, permission, granted: false, environment });
       return { ok: false, error: "Permission insuffisante", status: 403 };
     }
 
@@ -68,7 +69,7 @@ export async function aiGuard(
       schoolId: session.schoolId, environment,
     };
 
-    await logAiAccess({ userId: ctx.userId, role: ctx.role, resource, action, permission, granted: true, environment });
+    await logAiAccess({ userId: ctx.userId, role: ctx.role, schoolId: ctx.schoolId, resource, action, permission, granted: true, environment });
     return { ok: true, ctx, environment };
   } catch (err) {
     console.error("[ai-guard] Erreur:", (err as Error).message);

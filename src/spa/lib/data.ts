@@ -40,7 +40,7 @@ export type TableName =
   | "pilot_programs"
   | "ai_access_logs";
 
-type Options = { order?: string; ascending?: boolean; limit?: number };
+type Options = { order?: string; ascending?: boolean; limit?: number; enabled?: boolean };
 
 function sortRows<T>(rows: T[], order: string, ascending: boolean): T[] {
   return [...rows].sort((a, b) => {
@@ -55,9 +55,10 @@ function sortRows<T>(rows: T[], order: string, ascending: boolean): T[] {
 }
 
 export function useRows<T>(table: TableName, options: Options = {}) {
-  const { order = "created_at", ascending = false, limit = 2000 } = options;
+  const { order = "created_at", ascending = false, limit = 2000, enabled = true } = options;
   return useQuery<T[]>({
     queryKey: [table, order, ascending, limit],
+    enabled,
     queryFn: async () => {
       const sp = new URLSearchParams({
         order,
@@ -65,7 +66,11 @@ export function useRows<T>(table: TableName, options: Options = {}) {
         limit: String(limit),
       });
       const res = await apiFetch(`/api/data/${table}?${sp.toString()}`);
-      if (!res.ok) throw new Error("Échec du chargement");
+      if (!res.ok) {
+        if (res.status === 401) throw new Error("Session expirée ou non authentifiée.");
+        if (res.status === 403) throw new Error("Accès refusé à cette ressource.");
+        throw new Error(`Erreur serveur (${res.status}) lors du chargement.`);
+      }
       const data = (await res.json()) as T[];
       return sortRows(data, order, ascending);
     },

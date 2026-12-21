@@ -1,14 +1,19 @@
 import { useMemo, useState } from "react";
 import { ArrowUpCircle, CheckCircle2, FileSpreadsheet, Loader2, Sparkles, Undo2, Upload, UserPlus, Users, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 import { apiFetch } from "../lib/api";
+import {
+  UNSUPPORTED_IMPORT_FORMAT_MESSAGE,
+  decodeAndValidateDelimitedBytes,
+  validateDelimitedImportFile,
+} from "../lib/csv";
 import { Button, Label } from "../components/ui";
 import { useRows } from "../lib/data";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
 import { type SchoolClass } from "../lib/types";
 
 /* ══════════════════════════════════════════════════════════════════
- *  IMPORTATION MASSIVE (Excel / CSV) + PROMOTIONS SCOLAIRES
+ *  IMPORTATION MASSIVE (CSV / TSV UTF-8) + PROMOTIONS SCOLAIRES
  *  1. téléversement  2. lecture & mapping des colonnes  3. aperçu
  *  4. doublons  5. classes/parents  6. erreurs  7. validation
  *  8. comptes  9. identifiants  10. rapport final
@@ -65,12 +70,14 @@ const PROMO_STATUSES = [
 
 export default function IntakePage() {
   const classes = useRows<SchoolClass>("classes", { order: "name", ascending: true });
+  const { yearName } = useActiveSchoolYear();
 
   /* ── Import ── */
   const [headers, setHeaders] = useState<string[]>([]);
   const [grid, setGrid] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [fileName, setFileName] = useState("");
+  const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
   const [summary, setSummary] = useState<Record<string, number> | null>(null);
@@ -101,29 +108,63 @@ export default function IntakePage() {
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
+    e.target.value = "";
     if (!f) return;
-    setFileName(f.name);
-    setResult(null); setPreview(null); setSummary(null);
+    setResult(null); setPreview(null); setSummary(null); setFileError(null);
+
+    // Contrôle obligatoire par liste blanche AVANT toute lecture du fichier
+    const validation = validateDelimitedImportFile(f);
+    if (!validation.ok) {
+      setFileName("");
+      setHeaders([]);
+      setGrid([]);
+      setMapping({});
+      setFileError(UNSUPPORTED_IMPORT_FORMAT_MESSAGE);
+      toast.error(UNSUPPORTED_IMPORT_FORMAT_MESSAGE, {
+        description:
+          validation.reason === "excel"
+            ? "Ouvrez le fichier dans Excel ou LibreOffice, puis enregistrez-le au format CSV UTF-8 (.csv) ou TSV (.tsv)."
+            : "Extensions autorisées uniquement : .csv et .tsv (UTF-8).",
+      });
+      return;
+    }
+
     try {
       const buf = await f.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, blankrows: false, defval: "" });
+      const { matrix, warnings } = decodeAndValidateDelimitedBytes(new Uint8Array(buf), {
+        forcedSeparator: validation.forcedSeparator,
+      });
       const headerIdx = matrix.findIndex((r) => r.filter((c) => String(c).trim()).length >= 2);
-      const head = headerIdx >= 0 ? matrix[headerIdx].map((c) => String(c ?? "")) : [];
+      const head = headerIdx >= 0 ? matrix[headerIdx].map((c) => String(c ?? "").trim()) : [];
       const body = headerIdx >= 0 ? matrix.slice(headerIdx + 1) : matrix;
+      setFileName(f.name);
       setHeaders(head);
       setGrid(body.map((r) => r.map((c) => String(c ?? ""))));
       setMapping(autoMap(head));
-      if (headerIdx < 0) toast.warning("En-tête non détecté : vérifiez le mapping manuellement.");
-    } catch {
-      toast.error("Lecture du fichier impossible", { description: "Formats acceptés : .xlsx, .xls, .csv, .tsv" });
+      if (headerIdx < 0) {
+        toast.warning("En-tête non détecté : vérifiez le mapping manuellement.");
+      } else if (warnings.length > 0) {
+        toast.warning(`${warnings.length} ligne(s) avec un nombre de colonnes différent de l'en-tête.`, {
+          description: warnings[0],
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Vérifiez que le fichier est un CSV ou TSV UTF-8 valide.";
+      setFileName("");
+      setHeaders([]);
+      setGrid([]);
+      setMapping({});
+      setFileError(msg);
+      toast.error("Lecture du fichier impossible", {
+        description: msg,
+      });
     }
   }
 
   function loadDemo() {
     const matrix = DEMO.split("\n").map((l) => l.split(";"));
     setFileName("exemple.csv");
+    setFileError(null);
     setHeaders(matrix[0]);
     setGrid(matrix.slice(1));
     setMapping(autoMap(matrix[0]));
@@ -191,12 +232,15 @@ export default function IntakePage() {
 
   async function applyPromo() {
     if (!pp) return;
+    if (!yearName) {
+      return toast.error("Aucune année scolaire active définie pour cet établissement.");
+    }
     setBusyPromo(true);
     try {
       const payload = (pp.rows ?? []).map((r) => ({ student_id: r.student_id, status: decisions[r.student_id] ?? "ADMIS", to_class_id: decisions[r.student_id] === "ADMIS" ? (pp.to_id ?? undefined) : undefined }));
       const res = await apiFetch("/api/students/bulk", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "promote_apply", decisions: payload, target_class_id: pp.to_id ?? undefined, class_id: fromClass, school_year: "2026-2027" }),
+        body: JSON.stringify({ mode: "promote_apply", decisions: payload, target_class_id: pp.to_id ?? undefined, class_id: fromClass, school_year: yearName }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error ?? "Promotion impossible");
@@ -244,7 +288,7 @@ export default function IntakePage() {
           Importations & promotions
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-          Import Excel / CSV en dix étapes — mapping des colonnes, aperçu, doublons, classes et
+          Import CSV / TSV UTF-8 en dix étapes — mapping des colonnes, aperçu, doublons, classes et
           parents, validation, création des comptes, identifiants et rapport final. Puis promotion
           collective avec aperçu, décision par élève, rapport et annulation contrôlée.
         </p>
@@ -256,11 +300,20 @@ export default function IntakePage() {
           <div className="flex items-center gap-2"><FileSpreadsheet className="size-4 text-primary" /><span className="eyebrow">1 · Téléversement & lecture</span></div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <input type="file" accept=".xlsx,.xls,.csv,.tsv,.txt" onChange={onFile}
+            <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={onFile}
               className="block rounded-sm border border-dashed border-input bg-muted/40 px-3 py-3 text-xs file:mr-3 file:rounded-sm file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-[11px] file:font-semibold file:uppercase file:tracking-[0.12em] file:text-primary-foreground" />
             <Button type="button" variant="ghost" size="sm" onClick={loadDemo}><Upload className="mr-1 size-3.5" /> Charger l&apos;exemple</Button>
             {fileName && <span className="font-mono text-[11px] text-muted-foreground">{fileName} · {grid.length} ligne(s)</span>}
           </div>
+          <p className="text-[11.5px] text-muted-foreground">
+            Formats acceptés : <strong>.csv</strong> (virgule ou point-virgule) et <strong>.tsv</strong> (tabulations) en UTF-8.
+            Les fichiers <strong>.xls</strong>, <strong>.xlsx</strong> et autres formats sont refusés pour raisons de sécurité : ouvrez votre fichier dans Excel ou LibreOffice puis enregistrez-le au format <strong>CSV UTF-8 (.csv)</strong>.
+          </p>
+          {fileError && (
+            <div role="alert" className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {fileError}
+            </div>
+          )}
 
           {headers.length > 0 && (
             <div className="space-y-3 border-t border-border pt-4">

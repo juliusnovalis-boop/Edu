@@ -143,8 +143,22 @@ export default function DashboardAtlas() {
                 </p>
               </div>
             </div>
-            <div className="hidden md:block">
-              <img src="/images/hero-school.jpg" alt="Établissement" className="ken-burns h-full w-72 object-cover object-center" />
+            <div
+              className="relative hidden w-72 shrink-0 items-center justify-center overflow-hidden border-l-[3px] border-[#F4C542] bg-[#12355B] md:flex"
+              aria-hidden="true"
+            >
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundImage:
+                    "repeating-linear-gradient(0deg, rgba(247,243,234,0.05) 0 1px, transparent 1px 32px), repeating-linear-gradient(90deg, rgba(247,243,234,0.05) 0 1px, transparent 1px 32px), radial-gradient(80% 70% at 50% 0%, rgba(14,143,110,0.32) 0%, transparent 70%)",
+                }}
+              />
+              <img
+                src="/brand/EduGabon-icon.svg"
+                alt=""
+                className="relative size-28 object-contain opacity-90"
+              />
             </div>
           </div>
         </div>

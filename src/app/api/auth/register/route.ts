@@ -5,6 +5,7 @@ import { appUsers } from "@/db/schema";
 import { genLoginId, createSession, setSessionCookie } from "@/lib/server/auth";
 import { hashPassword, satisfiesPasswordPolicy, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@/lib/server/security";
 import { ensureAppDefaults } from "@/lib/server/ensure-defaults";
+import { establishmentExists } from "@/lib/server/data";
 import { normalizeRole, normalizeStatus, permissionsForRole, ROLES, STATUSES } from "@/lib/server/rbac";
 import { logAudit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { bindRequestEnvironment } from "@/lib/server/environment";
@@ -46,11 +47,15 @@ export async function POST(req: NextRequest) {
     full_name?: string;
     email?: string;
     password?: string;
+    school_id?: string | null;
   };
 
   const fullName = String(body.full_name ?? "").trim();
   const email = body.email ? String(body.email).trim().toLowerCase() : null;
   const password = String(body.password ?? "");
+  const requestedSchoolId = body.school_id ? String(body.school_id).trim() : "";
+  const configuredDemoSchoolId = (process.env.DEFAULT_DEMO_SCHOOL_ID ?? "").trim();
+  const targetSchoolId = requestedSchoolId || configuredDemoSchoolId;
 
   if (fullName.length < 2) {
     return NextResponse.json({ error: "Veuillez saisir votre nom complet." }, { status: 400 });
@@ -62,9 +67,23 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
+  // ANO-17 : plus aucun rattachement silencieux à l'établissement legacy "est-libreville".
+  if (!targetSchoolId) {
+    return NextResponse.json(
+      { error: "Veuillez sélectionner un établissement valide pour l'inscription." },
+      { status: 400 },
+    );
+  }
 
   await assertDatabaseTarget();
   await ensureAppDefaults();
+
+  if (!(await establishmentExists(targetSchoolId))) {
+    return NextResponse.json(
+      { error: "L'établissement indiqué est introuvable." },
+      { status: 400 },
+    );
+  }
 
   // login_id unique (dans le schéma démo).
   let loginId = genLoginId();
@@ -85,7 +104,7 @@ export async function POST(req: NextRequest) {
       email,
       role: ROLES.ADMIN, // exploration complète du bac à sable démo (rôle existant, inchangé)
       status: STATUSES.DEMO,
-      school_id: "est-libreville",
+      school_id: targetSchoolId,
       must_change_password: false,
       created_at: now,
       updated_at: now,

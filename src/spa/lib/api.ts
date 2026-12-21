@@ -29,10 +29,69 @@ export function apiUrl(path: string): string {
   return `${API_BASE_URL}${clean}`;
 }
 
-/** fetch() vers l'API avec la bonne base URL. */
-export function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  if (typeof input === "string") {
-    return fetch(apiUrl(input), init);
+const DEMO_TOKEN_KEY = "edusync.demo.token";
+let inMemoryDemoToken: string | null = null;
+
+/**
+ * Jeton Bearer de session **DEMO uniquement** (repli pour les iframes
+ * cross-site comme le Live Preview Arena où Chrome bloque les cookies
+ * `SameSite=Lax`). Jamais utilisé ni persisté lorsque `environment !== "demo"`.
+ * Stocké en mémoire + `sessionStorage` (limité à l'onglet, effacé au logout).
+ */
+export function setDemoBearerToken(token: string | null): void {
+  inMemoryDemoToken = token;
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(DEMO_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(DEMO_TOKEN_KEY);
+    }
+  } catch {
+    /* sessionStorage indisponible */
   }
-  return fetch(input, init);
+}
+
+export function getDemoBearerToken(): string | null {
+  if (inMemoryDemoToken) return inMemoryDemoToken;
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.sessionStorage.getItem(DEMO_TOKEN_KEY);
+    if (stored) {
+      inMemoryDemoToken = stored;
+      return stored;
+    }
+  } catch {
+    /* sessionStorage indisponible */
+  }
+  return null;
+}
+
+export function clearDemoBearerToken(): void {
+  setDemoBearerToken(null);
+}
+
+const DEMO_TOKEN_HEADER = "X-EduSync-Demo-Token";
+
+/** fetch() vers l'API avec la bonne base URL, cookies inclus et jeton démo si actif. */
+export function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const token = getDemoBearerToken();
+  const headers = new Headers(init?.headers ?? undefined);
+  if (token) {
+    if (!headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    if (!headers.has(DEMO_TOKEN_HEADER)) {
+      headers.set(DEMO_TOKEN_HEADER, token);
+    }
+  }
+  const nextInit: RequestInit = {
+    ...init,
+    credentials: init?.credentials ?? "include",
+    headers,
+  };
+  if (typeof input === "string") {
+    return fetch(apiUrl(input), nextInit);
+  }
+  return fetch(input, nextInit);
 }

@@ -10,6 +10,7 @@ import {
 import { PageHeader } from "../components/ui-kit";
 import { TOOL_CATEGORIES, TOOLS, type ToolDefinition, type ToolCategory } from "../lib/tools-registry";
 import { useAuth } from "../lib/auth";
+import { apiFetch } from "../lib/api";
 import { cn } from "../lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -199,7 +200,7 @@ async function runTool(tool: ToolDefinition, file: File | null, text: string): P
     case "ai-lesson-plan":
     case "ai-exam": {
       if (!text.trim()) throw new Error("Saisissez du texte");
-      const res = await fetch(`/api/tools/${tool.id}`, {
+      const res = await apiFetch(`/api/tools/${tool.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),

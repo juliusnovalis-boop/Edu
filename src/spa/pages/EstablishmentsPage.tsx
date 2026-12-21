@@ -1,13 +1,15 @@
-import { Landmark, MapPin, School } from "lucide-react";
+import { AlertTriangle, Landmark, MapPin, RefreshCw, School } from "lucide-react";
 import { CrudPage } from "../components/CrudPage";
 import { LoadingRows, PageHeader, Pill, SectionCard } from "../components/ui-kit";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useRows } from "../lib/data";
-import { ESTABLISHMENT_TYPES, SCHOOL_YEAR, type Establishment, type Province } from "../lib/types";
+import { useActiveSchoolYear } from "../lib/useActiveSchoolYear";
+import { ESTABLISHMENT_TYPES, type Establishment, type Province } from "../lib/types";
 
 export default function EstablishmentsPage() {
   const { session } = useAuth();
+  const { yearName } = useActiveSchoolYear();
   const provinces = useRows<Province>("provinces", { order: "code", ascending: true });
   const establishments = useRows<Establishment>("establishments", { order: "name", ascending: true });
   const provinceById = new Map((provinces.data ?? []).map((p) => [p.id, p.name] as const));
@@ -26,16 +28,33 @@ export default function EstablishmentsPage() {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            <Pill tone="info">Administrateur de l'application</Pill>
+            <Pill tone="info">Administrateur de l&apos;application</Pill>
             <span className="text-sm text-muted-foreground">
-              Accès complet à tous les établissements — vous êtes le super administrateur et n'êtes rattaché à aucun établissement.
+              Accès complet à tous les établissements — vous êtes le super administrateur et n&apos;êtes rattaché à aucun établissement.
             </span>
           </div>
         )}
       </SectionCard>
 
       <SectionCard title="Provinces du Gabon" description="Les 9 provinces servent de premier niveau de structuration." icon={MapPin}>
-        {provinces.isLoading ? <LoadingRows /> : (
+        {provinces.isLoading ? (
+          <LoadingRows />
+        ) : provinces.isError ? (
+          <div role="alert" className="flex flex-col items-center justify-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
+            <AlertTriangle className="size-6 text-destructive" />
+            <p className="text-sm font-semibold text-destructive">Impossible de charger les provinces</p>
+            <p className="max-w-md text-xs text-muted-foreground">
+              {provinces.error instanceof Error ? provinces.error.message : "Erreur réseau ou serveur."}
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void provinces.refetch()}>
+              <RefreshCw className="mr-1.5 size-3.5" /> Réessayer
+            </Button>
+          </div>
+        ) : (provinces.data ?? []).length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            Aucune province enregistrée.
+          </div>
+        ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -69,6 +88,8 @@ export default function EstablishmentsPage() {
         icon={Landmark}
         order="name"
         ascending
+        canCreate={Boolean(session?.isSuperAdmin)}
+        canDelete={Boolean(session?.isSuperAdmin)}
         searchable={(r) => `${r.name} ${r.code ?? ""} ${r.city ?? ""}`}
         fields={[
           { name: "name", label: "Nom", required: true },
@@ -80,7 +101,7 @@ export default function EstablishmentsPage() {
           { name: "phone", label: "Téléphone", type: "tel" },
           { name: "email", label: "E-mail", type: "email" },
           { name: "address", label: "Adresse", type: "textarea", full: true },
-          { name: "school_year", label: "Année scolaire", defaultValue: SCHOOL_YEAR },
+          { name: "school_year", label: "Année scolaire", defaultValue: yearName ?? "" },
           { name: "status", label: "Statut", type: "select", defaultValue: "actif", options: [{ value: "actif", label: "Actif" }, { value: "inactif", label: "Inactif" }] },
         ]}
         columns={[

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { documentTemplates, documentTemplateVersions } from "@/db/schema";
 import { requirePermission } from "@/lib/server/auth";
@@ -35,7 +35,27 @@ export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const versionOf = url.searchParams.get("versions");
+    const canSeeConfidential = actor.actor.permissions.includes("documents.manage");
+    const isSuper = actor.actor.role === "SUPER_ADMIN";
     if (versionOf) {
+      const parentRows = await db
+        .select({
+          id: documentTemplates.id,
+          confidential: documentTemplates.confidential,
+          school_id: documentTemplates.school_id,
+        })
+        .from(documentTemplates)
+        .where(eq(documentTemplates.id, versionOf))
+        .limit(1);
+      if (!parentRows.length) {
+        return NextResponse.json({ error: "Modèle introuvable." }, { status: 404 });
+      }
+      if (!isSuper && parentRows[0].school_id && parentRows[0].school_id !== actor.actor.schoolId) {
+        return NextResponse.json({ error: "Accès refusé : modèle d'un autre établissement." }, { status: 403 });
+      }
+      if (parentRows[0].confidential && !canSeeConfidential) {
+        return NextResponse.json({ error: "Document confidentiel : permission refusée." }, { status: 403 });
+      }
       const rows = await db
         .select()
         .from(documentTemplateVersions)
@@ -46,12 +66,21 @@ export async function GET(req: NextRequest) {
 
     const includeArchived = url.searchParams.get("include") === "archived";
     const categoryId = url.searchParams.get("category_id");
-    const canSeeConfidential = actor.actor.permissions.includes("documents.manage");
+    const kindFilter = url.searchParams.get("kind")?.trim().toUpperCase();
 
     const conds = [];
     if (!includeArchived) conds.push(eq(documentTemplates.archived, false));
     if (categoryId) conds.push(eq(documentTemplates.category_id, categoryId));
+    if (kindFilter && KINDS.includes(kindFilter)) conds.push(eq(documentTemplates.kind, kindFilter));
     if (!canSeeConfidential) conds.push(eq(documentTemplates.confidential, false));
+    // Isolation multi-établissement tout en conservant les modèles globaux (school_id NULL).
+    if (!isSuper) {
+      if (actor.actor.schoolId) {
+        conds.push(or(isNull(documentTemplates.school_id), eq(documentTemplates.school_id, actor.actor.schoolId)));
+      } else {
+        conds.push(isNull(documentTemplates.school_id));
+      }
+    }
 
     const rows = await db
       .select()
@@ -87,10 +116,19 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const isSuper = actor.actor.role === "SUPER_ADMIN";
+    if (!isSuper && !actor.actor.schoolId) {
+      return NextResponse.json({ error: "Aucun établissement rattaché à votre compte." }, { status: 403 });
+    }
+    const targetSchoolId = isSuper ? (d.school_id ? String(d.school_id).trim() : null) : actor.actor.schoolId;
     const now = new Date().toISOString();
     const isDefault = Boolean(d.is_default);
     if (isDefault) {
-      await db.update(documentTemplates).set({ is_default: false, updated_at: now }).where(eq(documentTemplates.kind, kind));
+      const schoolScope = targetSchoolId ? eq(documentTemplates.school_id, targetSchoolId) : isNull(documentTemplates.school_id);
+      await db
+        .update(documentTemplates)
+        .set({ is_default: false, updated_at: now })
+        .where(and(eq(documentTemplates.kind, kind), schoolScope));
     }
     const [row] = await db
       .insert(documentTemplates)
@@ -108,7 +146,7 @@ export async function POST(req: NextRequest) {
         file_data: fileData,
         content: String(d.content ?? "") || null,
         is_default: isDefault,
-        school_id: null,
+        school_id: targetSchoolId,
         created_by: actor.actor.userId,
         created_at: now,
         updated_at: now,
@@ -134,6 +172,11 @@ export async function PUT(req: NextRequest) {
     const existing = await db.select().from(documentTemplates).where(eq(documentTemplates.id, id)).limit(1);
     const current = existing[0];
     if (!current) return NextResponse.json({ error: "Modèle introuvable." }, { status: 404 });
+
+    const isSuper = actor.actor.role === "SUPER_ADMIN";
+    if (!isSuper && (!actor.actor.schoolId || current.school_id !== actor.actor.schoolId)) {
+      return NextResponse.json({ error: "Accès refusé : modèle hors de votre établissement." }, { status: 403 });
+    }
 
     const now = new Date().toISOString();
     const patch: Record<string, unknown> = { updated_at: now };
@@ -161,10 +204,11 @@ export async function PUT(req: NextRequest) {
     if (d.category_id !== undefined) patch.category_id = d.category_id ? String(d.category_id) : null;
     if (d.is_default === true) {
       patch.is_default = true;
+      const schoolScope = current.school_id ? eq(documentTemplates.school_id, current.school_id) : isNull(documentTemplates.school_id);
       await db
         .update(documentTemplates)
         .set({ is_default: false, updated_at: now })
-        .where(and(eq(documentTemplates.kind, current.kind), ne(documentTemplates.id, id)));
+        .where(and(eq(documentTemplates.kind, current.kind), ne(documentTemplates.id, id), schoolScope));
     } else if (d.is_default === false) {
       patch.is_default = false;
     }
@@ -202,6 +246,12 @@ export async function DELETE(req: NextRequest) {
   try {
     const id = new URL(req.url).searchParams.get("id");
     if (!id) return NextResponse.json({ error: "Identifiant requis." }, { status: 400 });
+    const existing = await db.select({ id: documentTemplates.id, school_id: documentTemplates.school_id }).from(documentTemplates).where(eq(documentTemplates.id, id)).limit(1);
+    if (!existing.length) return NextResponse.json({ error: "Modèle introuvable." }, { status: 404 });
+    const isSuper = actor.actor.role === "SUPER_ADMIN";
+    if (!isSuper && (!actor.actor.schoolId || existing[0].school_id !== actor.actor.schoolId)) {
+      return NextResponse.json({ error: "Accès refusé : modèle hors de votre établissement." }, { status: 403 });
+    }
     await db.delete(documentTemplateVersions).where(eq(documentTemplateVersions.template_id, id));
     await db.delete(documentTemplates).where(eq(documentTemplates.id, id));
     return NextResponse.json({ ok: true });

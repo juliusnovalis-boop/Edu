@@ -94,6 +94,75 @@ export const PUBLIC_FALLBACK_READ: ReadonlySet<string> = new Set([
   "announcements", "assignments", "course_sessions", "attendance_sessions",
 ]);
 
+/**
+ * Tables isolées par la colonne `school_id`.
+ * Toute lecture/écriture d'un acteur non-SUPER_ADMIN est filtrée/forcée sur son `school_id`.
+ */
+export const SCHOOL_ID_TABLES: ReadonlySet<string> = new Set([
+  "user_roles",
+  "classes",
+  "subjects",
+  "teachers",
+  "students",
+  "grades",
+  "attendance",
+  "payments",
+  "course_sessions",
+  "announcements",
+  "messages",
+  "assignments",
+  "events",
+  "qr_codes",
+  "digital_documents",
+  "attendance_sessions",
+  "attendance_qr_records",
+  "qr_scan_history",
+  "parent_student_links",
+  "teacher_class_assignments",
+  "notifications",
+  "ai_conversations",
+  "ai_support_plans",
+  "ai_documents",
+  "automation_rules",
+  "automation_logs",
+  "analytics_snapshots",
+  "ai_access_logs",
+]);
+
+/** Tables isolées par la colonne `establishment_id`. */
+export const ESTABLISHMENT_ID_TABLES: ReadonlySet<string> = new Set([
+  "profiles",
+  "teacher_establishment_assignments",
+  "ambassadors",
+  "partners",
+  "pilot_programs",
+]);
+
+/**
+ * Tables dont les lignes globales (`school_id IS NULL`, créées par SUPER_ADMIN)
+ * restent visibles en lecture seule aux établissements (référentiel partagé /
+ * annonces nationales), sans jamais autoriser leur modification par un ADMIN.
+ */
+export const SHARED_GLOBAL_READ_TABLES: ReadonlySet<string> = new Set([
+  "subjects",
+  "announcements",
+  "events",
+]);
+
+/** Tables métier sur lesquelles un TEACHER est borné à ses classes affectées. */
+export const TEACHER_CLASS_SCOPED_TABLES: ReadonlySet<string> = new Set([
+  "classes",
+  "students",
+  "grades",
+  "attendance",
+  "assignments",
+  "course_sessions",
+  "digital_documents",
+  "attendance_sessions",
+  "attendance_qr_records",
+  "parent_student_links",
+]);
+
 /** Permission requise pour une opération ; `null` = refusé. */
 export function requiredPermission(table: TableName, op: DataOp): string | null {
   const p = TABLE_POLICY[table];
@@ -104,7 +173,7 @@ export function requiredPermission(table: TableName, op: DataOp): string | null 
 
 /**
  * Vérifie l'accès en écriture à une LIGNE précise (anti-IDOR) :
- *  • SUPER_ADMIN / ADMIN (rank ≥ ADMIN) : autorisé si la permission passe ;
+ *  • SUPER_ADMIN / ADMIN (rank ≥ ADMIN) : autorisé si la permission et le tenant passent ;
  *  • sinon, si la table est owner-scoped : uniquement SES propres lignes ;
  *  • sinon : refus.
  */
@@ -115,5 +184,13 @@ export function canWriteRow(
 ): boolean {
   if (roleRank(actorRole) >= roleRank(ROLES.ADMIN)) return true;
   return rowOwnerId != null && String(rowOwnerId) === String(actorUserId);
+}
+
+/** Colonne portant l'établissement sur une table (null = globale ou `id` pour `establishments`). */
+export function tenantColumnFor(table: string): "id" | "school_id" | "establishment_id" | null {
+  if (table === "establishments") return "id";
+  if (SCHOOL_ID_TABLES.has(table)) return "school_id";
+  if (ESTABLISHMENT_ID_TABLES.has(table)) return "establishment_id";
+  return null;
 }
 

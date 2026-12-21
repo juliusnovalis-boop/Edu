@@ -49,6 +49,6 @@ export async function POST(req: NextRequest) {
     }
   } catch (error) {
     console.error("[transcribe] erreur :", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne du service de transcription." }, { status: 500 });
   }
 }

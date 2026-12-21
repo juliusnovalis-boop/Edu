@@ -32,6 +32,7 @@ export interface CreateNotificationInput {
   actionUrl?: string;
   relatedId?: string;
   relatedType?: string;
+  schoolId?: string | null;
 }
 
 export async function createNotification(input: CreateNotificationInput): Promise<void> {
@@ -47,6 +48,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
     action_url: input.actionUrl ?? null,
     related_id: input.relatedId ?? null,
     related_type: input.relatedType ?? null,
+    school_id: input.schoolId ?? null,
     created_at: now,
   });
 }
@@ -66,6 +68,7 @@ export async function createNotifications(inputs: CreateNotificationInput[]): Pr
       action_url: i.actionUrl ?? null,
       related_id: i.relatedId ?? null,
       related_type: i.relatedType ?? null,
+      school_id: i.schoolId ?? null,
       created_at: now,
     })),
   );

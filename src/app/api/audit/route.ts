@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
 import { requirePermission } from "@/lib/server/auth";
-import { PERMISSIONS } from "@/lib/server/rbac";
+import { PERMISSIONS, ROLES } from "@/lib/server/rbac";
 import {
   clientIp,
   internalErrorResponse,
@@ -13,12 +14,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/audit — journal d'audit (permission audit.read : ADMIN & SUPER_ADMIN). */
+/** GET /api/audit — journal d'audit (SUPER_ADMIN global ; ADMIN strictement son établissement). */
 export async function GET(req: NextRequest) {
   const auth = await requirePermission(req, PERMISSIONS.AUDIT_READ);
   if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  // Rate limiting persistant par IP (endpoint sensible).
   await ensureRateLimitSchema();
   const rl = await loginRateLimiter.checkEndpoint(clientIp(req), "audit:get", SENSITIVE_ENDPOINT_LIMIT);
   if (!rl.allowed) {
@@ -29,16 +29,40 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const isSuper = auth.actor.role === ROLES.SUPER_ADMIN;
+    if (!isSuper && !auth.actor.schoolId) {
+      return NextResponse.json([]);
+    }
     const url = new URL(req.url);
-    const limit = Math.min(Number(url.searchParams.get("limit") ?? 100), 500);
-    const rows = await db
-      .select()
-      .from(auditLogs)
-      .orderBy(auditLogs.created_at)
-      .limit(limit);
+    const rawLimit = url.searchParams.get("limit");
+    let limit = 100;
+    if (rawLimit !== null) {
+      const trimmedLimit = rawLimit.trim();
+      if (!/^\d+$/.test(trimmedLimit)) {
+        return NextResponse.json(
+          { error: "Paramètre limit invalide (entier entre 1 et 500 requis)." },
+          { status: 400 },
+        );
+      }
+      const parsedLimit = Number(trimmedLimit);
+      if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 500) {
+        return NextResponse.json(
+          { error: "Paramètre limit invalide (entier entre 1 et 500 requis)." },
+          { status: 400 },
+        );
+      }
+      limit = parsedLimit;
+    }
+    const rows = isSuper
+      ? await db.select().from(auditLogs).orderBy(desc(auditLogs.created_at)).limit(limit)
+      : await db
+          .select()
+          .from(auditLogs)
+          .where(eq(auditLogs.school_id, auth.actor.schoolId as string))
+          .orderBy(desc(auditLogs.created_at))
+          .limit(limit);
 
-    // ordre descendant (plus récent d'abord)
-    return NextResponse.json(rows.reverse());
+    return NextResponse.json(rows);
   } catch (error) {
     return internalErrorResponse(error);
   }

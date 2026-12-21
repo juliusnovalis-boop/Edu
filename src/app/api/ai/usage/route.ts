@@ -94,7 +94,10 @@ export async function GET(req: NextRequest) {
     const conditions: SQL[] = [gte(aiUsageLogs.created_at, since)];
     // Multi-tenant : ADMIN verrouillé sur son établissement (jamais via le client).
     if (!isSuperAdmin) {
-      conditions.push(eq(aiUsageLogs.school_id, guard.ctx.schoolId as string));
+      if (!guard.ctx.schoolId) {
+        return NextResponse.json({ error: "Aucun établissement rattaché à ce compte." }, { status: 403 });
+      }
+      conditions.push(eq(aiUsageLogs.school_id, guard.ctx.schoolId));
     } else if (schoolFilter) {
       conditions.push(eq(aiUsageLogs.school_id, schoolFilter));
     }
@@ -133,6 +136,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (error) {
     console.error("[api/ai/usage]", error);
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }

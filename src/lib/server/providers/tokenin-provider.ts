@@ -113,8 +113,8 @@ export async function tokeninChat(
   }
 
   if (data.error) {
-    safeLog("api error", data.error.message ?? "unknown");
-    throw new TokeninProviderError("PROVIDER_ERROR", data.error.message ?? "Erreur TOKEN FREE IA.");
+    safeLog("api error", "provider_error");
+    throw new TokeninProviderError("PROVIDER_ERROR", "Le fournisseur TOKEN FREE IA est temporairement indisponible.");
   }
 
   const choice = data.choices?.[0];

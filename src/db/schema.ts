@@ -42,8 +42,9 @@ export const userRoles = pgTable("user_roles", {
   id: text("id").primaryKey(),
   user_id: text("user_id"),
   role: text("role"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("user_roles_school_idx").on(table.school_id)]);
 
 export const classes = pgTable("classes", {
   id: text("id").primaryKey(),
@@ -53,8 +54,9 @@ export const classes = pgTable("classes", {
   capacity: integer("capacity"),
   room: text("room"),
   main_teacher_id: text("main_teacher_id"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("classes_school_idx").on(table.school_id)]);
 
 export const subjects = pgTable("subjects", {
   id: text("id").primaryKey(),
@@ -63,8 +65,9 @@ export const subjects = pgTable("subjects", {
   coefficient: integer("coefficient"),
   level: text("level"),
   color: text("color"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("subjects_school_idx").on(table.school_id)]);
 
 export const teachers = pgTable("teachers", {
   id: text("id").primaryKey(),
@@ -77,8 +80,9 @@ export const teachers = pgTable("teachers", {
   subject_names: text("subject_names").array(),
   hire_date: text("hire_date"),
   status: text("status"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("teachers_school_idx").on(table.school_id)]);
 
 export const students = pgTable("students", {
   id: text("id").primaryKey(),
@@ -95,8 +99,9 @@ export const students = pgTable("students", {
   address: text("address"),
   school_year: text("school_year"),
   status: text("status"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("students_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE — ENSEIGNANTS : affectations multi-établissements / multi-classes
@@ -124,8 +129,10 @@ export const teacherClassAssignments = pgTable(
     subject_id: text("subject_id"),
     school_year: text("school_year"),
     status: text("status"),
+    school_id: text("school_id"),
     created_at: text("created_at"),
   },
+  (table) => [index("teacher_class_assignments_school_idx").on(table.school_id)],
 );
 
 export const grades = pgTable("grades", {
@@ -140,8 +147,9 @@ export const grades = pgTable("grades", {
   school_year: text("school_year"),
   date: text("date"),
   appreciation: text("appreciation"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("grades_school_idx").on(table.school_id)]);
 
 export const attendance = pgTable("attendance", {
   id: text("id").primaryKey(),
@@ -150,8 +158,9 @@ export const attendance = pgTable("attendance", {
   date: text("date"),
   status: text("status"),
   reason: text("reason"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("attendance_school_idx").on(table.school_id)]);
 
 export const payments = pgTable("payments", {
   id: text("id").primaryKey(),
@@ -164,8 +173,9 @@ export const payments = pgTable("payments", {
   status: text("status"),
   reference: text("reference"),
   note: text("note"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("payments_school_idx").on(table.school_id)]);
 
 export const courseSessions = pgTable("course_sessions", {
   id: text("id").primaryKey(),
@@ -176,8 +186,9 @@ export const courseSessions = pgTable("course_sessions", {
   start_time: text("start_time"),
   end_time: text("end_time"),
   room: text("room"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("course_sessions_school_idx").on(table.school_id)]);
 
 export const announcements = pgTable("announcements", {
   id: text("id").primaryKey(),
@@ -187,8 +198,9 @@ export const announcements = pgTable("announcements", {
   author_name: text("author_name"),
   priority: text("priority"),
   date: text("date"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("announcements_school_idx").on(table.school_id)]);
 
 export const messages = pgTable("messages", {
   id: text("id").primaryKey(),
@@ -199,8 +211,9 @@ export const messages = pgTable("messages", {
   body: text("body"),
   status: text("status"),
   date: text("date"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("messages_school_idx").on(table.school_id)]);
 
 export const assignments = pgTable("assignments", {
   id: text("id").primaryKey(),
@@ -211,8 +224,9 @@ export const assignments = pgTable("assignments", {
   due_date: text("due_date"),
   max_score: numeric("max_score"),
   status: text("status"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("assignments_school_idx").on(table.school_id)]);
 
 export const events = pgTable("events", {
   id: text("id").primaryKey(),
@@ -221,8 +235,9 @@ export const events = pgTable("events", {
   start_date: text("start_date"),
   end_date: text("end_date"),
   description: text("description"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("events_school_idx").on(table.school_id)]);
 
 export const qrCodes = pgTable("qr_codes", {
   id: text("id").primaryKey(),
@@ -231,8 +246,13 @@ export const qrCodes = pgTable("qr_codes", {
   title: text("title"),
   payload: text("payload"),
   linked_id: text("linked_id"),
+  status: text("status").default("active"),
+  school_year: text("school_year"),
+  revoked_at: text("revoked_at"),
+  expires_at: text("expires_at"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("qr_codes_school_idx").on(table.school_id)]);
 
 export const digitalDocuments = pgTable("digital_documents", {
   id: text("id").primaryKey(),
@@ -241,8 +261,9 @@ export const digitalDocuments = pgTable("digital_documents", {
   student_id: text("student_id"),
   class_id: text("class_id"),
   data: text("data"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("digital_documents_school_idx").on(table.school_id)]);
 
 export const attendanceSessions = pgTable("attendance_sessions", {
   id: text("id").primaryKey(),
@@ -251,8 +272,12 @@ export const attendanceSessions = pgTable("attendance_sessions", {
   date: text("date"),
   qr_token: text("qr_token"),
   status: text("status"),
+  school_year: text("school_year"),
+  closed_at: text("closed_at"),
+  created_by: text("created_by"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("attendance_sessions_school_idx").on(table.school_id)]);
 
 export const attendanceQrRecords = pgTable("attendance_qr_records", {
   id: text("id").primaryKey(),
@@ -260,16 +285,18 @@ export const attendanceQrRecords = pgTable("attendance_qr_records", {
   student_id: text("student_id"),
   scanned_at: text("scanned_at"),
   status: text("status"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("attendance_qr_records_school_idx").on(table.school_id)]);
 
 export const qrScanHistory = pgTable("qr_scan_history", {
   id: text("id").primaryKey(),
   token: text("token"),
   type: text("type"),
   result: text("result"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("qr_scan_history_school_idx").on(table.school_id)]);
 
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
@@ -285,15 +312,15 @@ export const appUsers = pgTable("app_users", {
   email: text("email"),
   role: text("role"), // SUPER_ADMIN | ADMIN | TEACHER | STUDENT | PARENT … (+ alias legacy)
   status: text("status"), // ACTIVE | DEMO | SUSPENDED | PENDING (+ alias legacy)
-  school_id: text("school_id"), // rattachement établissement (ADMIN/TEACHER/STUDENT) ; null pour SUPER_ADMIN
+  school_id: text("school_id"), // rattachement établissement (ADMIN/TEACHER/STUDENT/PARENT) ; null pour SUPER_ADMIN
   must_change_password: boolean("must_change_password").default(false), // première connexion → changement obligatoire
   last_login_at: text("last_login_at"), // horodatage de la dernière connexion (audit / affichage)
   created_at: text("created_at"),
   updated_at: text("updated_at"),
-});
+}, (table) => [index("app_users_school_idx").on(table.school_id)]);
 
 /**
- * Années académiques — entité de premier niveau, une seule ACTIVE à la fois.
+ * Années académiques — entité de premier niveau, une seule ACTIVE à la fois par établissement.
  * Les données métier (classes, élèves, notes…) restent rattachées à leur année via `school_year`.
  */
 export const academicYears = pgTable("academic_years", {
@@ -302,10 +329,11 @@ export const academicYears = pgTable("academic_years", {
   start_date: text("start_date"),
   end_date: text("end_date"),
   status: text("status").notNull(), // ACTIVE | ARCHIVED | DRAFT
+  school_id: text("school_id"),
   created_at: text("created_at"),
   updated_at: text("updated_at"),
   created_by: text("created_by"),
-});
+}, (table) => [index("academic_years_school_idx").on(table.school_id)]);
 
 /** Journal d'audit — toute action sensible (RBAC, comptes, établissements, système). */
 export const auditLogs = pgTable("audit_logs", {
@@ -314,10 +342,11 @@ export const auditLogs = pgTable("audit_logs", {
   actor_role: text("actor_role"),
   action: text("action"),
   target_id: text("target_id"),
+  school_id: text("school_id"),
   result: text("result"), // "success" | "denied" | "error"
   metadata: text("metadata"), // JSON sérialisé (jamais de secrets)
   created_at: text("created_at"),
-});
+}, (table) => [index("audit_logs_school_idx").on(table.school_id)]);
 
 /**
  * Sessions sécurisées serveur — chaque session est persistante et RÉVOCABLE.
@@ -346,8 +375,9 @@ export const parentStudentLinks = pgTable("parent_student_links", {
   id: text("id").primaryKey(),
   parent_user_id: text("parent_user_id").notNull(),
   student_id: text("student_id").notNull(),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("parent_student_links_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 10 — CENTRE DE NOTIFICATIONS
@@ -375,8 +405,9 @@ export const notifications = pgTable("notifications", {
   action_url: text("action_url"), // navigation client quand cliqué
   related_id: text("related_id"), // entité liée
   related_type: text("related_type"), // "grade" | "attendance" | "assignment" | ...
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("notifications_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 4 — ASSISTANT ENSEIGNANT (chat IA avec historique)
@@ -392,9 +423,10 @@ export const aiConversations = pgTable("ai_conversations", {
   model: text("model"),
   provider: text("provider"), // "gemini" | "huggingface" | "local"
   title: text("title"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
   updated_at: text("updated_at"),
-});
+}, (table) => [index("ai_conversations_school_idx").on(table.school_id)]);
 
 export const aiConversationMessages = pgTable("ai_conversation_messages", {
   id: text("id").primaryKey(),
@@ -415,9 +447,10 @@ export const aiSupportPlans = pgTable("ai_support_plans", {
   title: text("title"),
   content: text("content"), // JSON { objectives, subjects, groups, exercises, recommendations, calendar, tracking }
   status: text("status"), // "draft" | "validated" | "archived"
+  school_id: text("school_id"),
   created_at: text("created_at"),
   updated_at: text("created_at"),
-});
+}, (table) => [index("ai_support_plans_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 5 — GÉNÉRATION DE DOCUMENTS
@@ -433,8 +466,9 @@ export const aiDocuments = pgTable("ai_documents", {
   related_student_id: text("related_student_id"),
   related_class_id: text("related_class_id"),
   conversation_id: text("conversation_id"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("ai_documents_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 11 — AUTOMATISATION
@@ -450,9 +484,10 @@ export const automationRules = pgTable("automation_rules", {
   target_role: text("target_role"),
   enabled: boolean("enabled").default(true),
   created_by: text("created_by"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
   updated_at: text("updated_at"),
-});
+}, (table) => [index("automation_rules_school_idx").on(table.school_id)]);
 
 export const automationLogs = pgTable("automation_logs", {
   id: text("id").primaryKey(),
@@ -460,8 +495,9 @@ export const automationLogs = pgTable("automation_logs", {
   event_type: text("event_type"),
   result: text("result"), // "success" | "error" | "skipped"
   details: text("details"),
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("automation_logs_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 12 — ANALYTICS
@@ -474,8 +510,9 @@ export const analyticsSnapshots = pgTable("analytics_snapshots", {
   period: text("period"), // "daily" | "weekly" | "monthly" | "term" | "year"
   value: numeric("value"),
   metadata: text("metadata"), // JSON : classe, matière, établissement
+  school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("analytics_snapshots_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 14 — SYSTÈME D'AMBASSADEURS
@@ -534,12 +571,13 @@ export const aiAccessLogs = pgTable("ai_access_logs", {
   id: text("id").primaryKey(),
   user_id: text("user_id").notNull(),
   role: text("role").notNull(),
+  school_id: text("school_id"),
   resource: text("resource"), // "grades" | "attendance" | "students" | "analysis" | "chat" | "documents"
   action: text("action"), // "analyze_class" | "chat" | "generate_document" | "generate_plan"
   permission: text("permission"), // permission vérifiée
   granted: boolean("granted").default(true),
   created_at: text("created_at"),
-});
+}, (table) => [index("ai_access_logs_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE 19 — QUOTAS IA PERSISTANTS (AIQuotaManager)
@@ -717,7 +755,7 @@ export const documentTemplates = pgTable("document_templates", {
   created_by: text("created_by"),
   created_at: text("created_at"),
   updated_at: text("updated_at"),
-});
+}, (table) => [index("document_templates_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE — CATÉGORIES DOCUMENTAIRES PERSONNALISÉES + VERSIONNAGE
@@ -730,7 +768,7 @@ export const documentCategories = pgTable("document_categories", {
   description: text("description"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-});
+}, (table) => [index("document_categories_school_idx").on(table.school_id)]);
 
 export const documentTemplateVersions = pgTable("document_template_versions", {
   id: text("id").primaryKey(),
@@ -765,10 +803,11 @@ export const studentPromotions = pgTable("student_promotions", {
   previous_school_year: text("previous_school_year"),
   note: text("note"),
   batch_id: text("batch_id"), // lot de promotion (aperçu → validation → annulation)
+  school_id: text("school_id"),
   created_by: text("created_by"),
   created_at: text("created_at"),
   undone_at: text("undone_at"),
-});
+}, (table) => [index("student_promotions_school_idx").on(table.school_id)]);
 
 /* ====================================================================== *
  *  MODULE — ACCUSÉS DE RÉCEPTION / LECTURE (par destinataire)
@@ -779,6 +818,7 @@ export const communicationReceipts = pgTable("communication_receipts", {
   id: text("id").primaryKey(),
   message_id: text("message_id").notNull(),
   user_id: text("user_id").notNull(),
+  school_id: text("school_id"),
   delivered_at: text("delivered_at"),
   read_at: text("read_at"),
-});
+}, (table) => [index("communication_receipts_school_idx").on(table.school_id)]);

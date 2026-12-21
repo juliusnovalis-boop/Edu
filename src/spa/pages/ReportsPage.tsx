@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { BarChart3, Download, Printer } from "lucide-react";
+import { AlertTriangle, BarChart3, Download, Printer, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { PageHeader, SectionCard, StatCard } from "../components/ui-kit";
+import { LoadingRows, PageHeader, SectionCard, StatCard } from "../components/ui-kit";
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
 import { useRows } from "../lib/data";
 import { downloadCsv, toCsv } from "../lib/grades";
@@ -71,22 +71,52 @@ export default function ReportsPage() {
     downloadCsv(`rapports-${term}.csv`, content);
   }
 
+  const isLoading =
+    students.isLoading || classes.isLoading || subjects.isLoading || grades.isLoading || attendance.isLoading || payments.isLoading;
+  const isError =
+    students.isError || classes.isError || subjects.isError || grades.isError || attendance.isError || payments.isError;
+  const errorMsg = [students.error, classes.error, subjects.error, grades.error, attendance.error, payments.error]
+    .find((e) => e instanceof Error)
+    ?.message;
+
+  function retryAll() {
+    void students.refetch();
+    void classes.refetch();
+    void subjects.refetch();
+    void grades.refetch();
+    void attendance.refetch();
+    void payments.refetch();
+  }
+
   return (
     <div className="mx-auto max-w-[1400px]">
       <PageHeader title="Rapports" subtitle={`Statistiques sur les résultats et l'assiduité — ${periodLabel}.`}
-        action={<div className="flex gap-2 print:hidden"><Button variant="outline" onClick={exportCsv}><Download className="mr-2 size-4" /> Exporter</Button><Button onClick={() => window.print()}><Printer className="mr-2 size-4" /> Imprimer</Button></div>} />
+        action={<div className="flex gap-2 print:hidden"><Button variant="outline" disabled={isLoading || isError} onClick={exportCsv}><Download className="mr-2 size-4" /> Exporter</Button><Button onClick={() => window.print()}><Printer className="mr-2 size-4" /> Imprimer</Button></div>} />
 
       <div className="mb-6 flex flex-wrap items-center gap-3 print:hidden">
         <span className="text-sm font-medium text-muted-foreground">Période</span>
         <Select value={term} onValueChange={setTerm}><SelectTrigger className="w-56"><SelectValue placeholder="Période" /></SelectTrigger><SelectContent><SelectItem value="all">Toutes les périodes</SelectItem>{TERM_KEYS.map((v) => <SelectItem key={v} value={v}>{TERMS[v]}</SelectItem>)}</SelectContent></Select>
       </div>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Élèves inscrits" value={studentRows.length} icon={BarChart3} tone="violet" />
-        <StatCard label="Moyenne générale" value={`${general.toFixed(2)}/20`} icon={BarChart3} tone="green" />
-        <StatCard label="Taux de présence" value={`${presenceRate.toFixed(1)}%`} icon={BarChart3} tone="amber" />
-        <StatCard label="Recettes" value={formatMoney(revenue)} icon={BarChart3} tone="blue" />
-      </div>
+      {isLoading ? (
+        <LoadingRows />
+      ) : isError ? (
+        <div className="surface-card flex flex-col items-center justify-center gap-3 p-10 text-center">
+          <AlertTriangle className="size-8 text-destructive" />
+          <p className="font-semibold text-destructive">Impossible de charger les rapports</p>
+          <p className="max-w-md text-sm text-muted-foreground">{errorMsg ?? "Une erreur réseau ou serveur empêche le calcul des statistiques."}</p>
+          <Button variant="outline" size="sm" onClick={retryAll}>
+            <RefreshCw className="mr-1.5 size-3.5" /> Réessayer
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Élèves inscrits" value={studentRows.length} icon={BarChart3} tone="violet" />
+            <StatCard label="Moyenne générale" value={gradeRows.length ? `${general.toFixed(2)}/20` : "—"} icon={BarChart3} tone="green" />
+            <StatCard label="Taux de présence" value={attendanceRows.length ? `${presenceRate.toFixed(1)}%` : "—"} icon={BarChart3} tone="amber" />
+            <StatCard label="Recettes" value={paymentRows.length ? formatMoney(revenue) : "—"} icon={BarChart3} tone="blue" />
+          </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <SectionCard title="Effectifs par classe" description="Nombre d'élèves inscrits" icon={BarChart3}>
@@ -108,6 +138,8 @@ export default function ReportsPage() {
           <div className="h-72"><ResponsiveContainer width="100%" height="100%"><BarChart data={attendanceSplit} layout="vertical"><CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" /><XAxis type="number" fontSize={12} /><YAxis type="category" dataKey="name" fontSize={12} width={70} /><Tooltip /><Bar dataKey="value" name="Pointages" fill="var(--chart-4)" radius={[0, 6, 6, 0]} /></BarChart></ResponsiveContainer></div>
         </SectionCard>
       </div>
+        </>
+      )}
     </div>
   );
 }

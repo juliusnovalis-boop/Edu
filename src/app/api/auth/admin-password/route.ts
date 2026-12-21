@@ -16,7 +16,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  *
  * Modifie le mot de passe et/ou l'e-mail du SUPER_ADMIN connecté (réauthentification
  * via le mot de passe courant). Réservé au SUPER_ADMIN.
- *  - newPassword (optionnel) : 6–32 caractères → après changement, ROTATION de session
+ *  - newPassword (optionnel) : 8–128 caractères → après changement, ROTATION de session
  *    (les anciennes sessions sont révoquées, une nouvelle session sécurisée est émise).
  *  - email (optionnel) : format validé + unicité vérifiée.
  * Audit : PASSWORD_CHANGED / EMAIL_CHANGED. Aucune donnée sensible n'est journalisée.
@@ -83,18 +83,25 @@ export async function PUT(req: NextRequest) {
     if (next) await logAudit({ actor_id: actor.userId, actor_role: actor.role, action: AUDIT_ACTIONS.PASSWORD_CHANGED });
     if (nextEmail) await logAudit({ actor_id: actor.userId, actor_role: actor.role, action: AUDIT_ACTIONS.EMAIL_CHANGED, target_id: actor.userId });
 
-    const res = NextResponse.json({ ok: true, email: nextEmail || undefined });
-
+    const env = getActiveEnvironment();
+    let rotatedToken: string | null = null;
     // ROTATION de session sur changement de mot de passe : les anciennes sessions
     // (autres appareils) sont révoquées ; l'appareil courant reçoit une nouvelle session.
     if (next) {
-      const env = getActiveEnvironment();
       await revokeUserSessions(actor.userId, "password_change");
       const ns = await createSession({ userId: actor.userId, role: actor.role, environment: env, userAgent: req.headers.get("user-agent") });
+      rotatedToken = ns.token;
+      const res = NextResponse.json({
+        ok: true,
+        email: nextEmail || undefined,
+        ...(env === "demo" ? { token: rotatedToken } : {}),
+      });
       setSessionCookie(res, ns.token, ns.maxAge, req, env);
+      return res;
     }
-    return res;
+    return NextResponse.json({ ok: true, email: nextEmail || undefined });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    console.error("[api/auth/admin-password]", error);
+    return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }

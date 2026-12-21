@@ -50,6 +50,7 @@ export interface AuditEntry {
   actor_role?: string | null;
   action: AuditAction | string;
   target_id?: string | null;
+  school_id?: string | null;
   result?: "success" | "denied" | "error";
   metadata?: Record<string, unknown> | null;
 }
@@ -62,6 +63,7 @@ export async function logAudit(entry: AuditEntry): Promise<void> {
       actor_role: entry.actor_role ?? null,
       action: String(entry.action),
       target_id: entry.target_id ?? null,
+      school_id: entry.school_id ?? null,
       result: entry.result ?? "success",
       metadata: entry.metadata ? JSON.stringify(entry.metadata) : null,
       created_at: new Date().toISOString(),

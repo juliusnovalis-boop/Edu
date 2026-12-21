@@ -8,7 +8,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "../components/ui";
 import { useAuth } from "../lib/auth";
-import { ROLE_LABELS, type AppRole, type AppUser } from "../lib/types";
+import { ROLE_LABELS, type AppRole, type AppUser, type Establishment } from "../lib/types";
 
 type Credentials = { id: string; password: string };
 const PAGE_SIZE = 10;
@@ -21,12 +21,14 @@ function fmtDate(value?: string | null): string {
 
 /**
  * Rôles créables par rôle de l'acteur (couche UI — le serveur reste la source de vérité,
- * cf. CREATABLE_ROLES dans src/lib/server/rbac.ts).
+ * cf. CREATABLE_ROLES dans src/lib/server/rbac.ts — Décision 2 Phase 3A).
  */
 const CREATABLE_BY_ROLE: Record<string, string[]> = {
   SUPER_ADMIN: ["ADMIN", "TEACHER", "STUDENT", "PARENT"],
-  ADMIN: ["TEACHER"],
-  TEACHER: ["STUDENT", "PARENT"],
+  ADMIN: ["TEACHER", "STUDENT", "PARENT"],
+  TEACHER: [],
+  STUDENT: [],
+  PARENT: [],
 };
 
 /**
@@ -36,11 +38,13 @@ const CREATABLE_BY_ROLE: Record<string, string[]> = {
  */
 export default function AccessPage() {
   const { session, can, authedFetch } = useAuth();
-  const canManage = can("users.create"); // SUPER_ADMIN / ADMIN / TEACHER — pas STUDENT ni PARENT
+  const canManage = can("users.create"); // SUPER_ADMIN / ADMIN uniquement (Décision 2)
   const isSuper = session?.isSuperAdmin ?? false;
   const canUpdateUsers = can("users.update");
+  const canDeleteUsers = can("users.delete");
 
   const [users, setUsers] = useState<AppUser[]>([]);
+  const [establishments, setEstablishments] = useState<Establishment[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
@@ -50,6 +54,7 @@ export default function AccessPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [fullNameInput, setFullNameInput] = useState("");
   const [roleInput, setRoleInput] = useState<string>("");
+  const [schoolInput, setSchoolInput] = useState<string>("");
   const [creating, setCreating] = useState(false);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [copied, setCopied] = useState<"id" | "password" | null>(null);
@@ -60,7 +65,10 @@ export default function AccessPage() {
     setLoadingUsers(true);
     try {
       const res = await authedFetch("/api/auth/users");
-      if (!res.ok) throw new Error("Chargement impossible");
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "Chargement impossible");
+      }
       setUsers((await res.json()) as AppUser[]);
     } catch (e) {
       toast.error("Erreur", { description: (e as Error).message });
@@ -71,6 +79,18 @@ export default function AccessPage() {
   }, [canManage]);
 
   useEffect(() => { void fetchUsers(); }, [fetchUsers]);
+
+  useEffect(() => {
+    if (!isSuper) return;
+    authedFetch("/api/data/establishments?order=name&ascending=true")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d: Establishment[]) => {
+        const list = Array.isArray(d) ? d : [];
+        setEstablishments(list);
+      })
+      .catch(() => setEstablishments([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuper]);
 
   // Recherche + filtres (côté client sur la vraie liste serveur).
   const filtered = useMemo(() => {
@@ -99,19 +119,28 @@ export default function AccessPage() {
 
   async function createAccount() {
     if (!fullNameInput.trim()) return toast.error("Indiquez le nom complet");
+    if (isSuper && !schoolInput) {
+      return toast.error("Sélectionnez un établissement valide pour ce compte");
+    }
     setCreating(true);
     try {
+      const payload: { full_name: string; role: string; school_id?: string } = {
+        full_name: fullNameInput.trim(),
+        role: effectiveRoleInput,
+      };
+      if (isSuper) payload.school_id = schoolInput;
       const res = await authedFetch("/api/auth/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ full_name: fullNameInput, role: effectiveRoleInput }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "Échec de la création");
       setCredentials(data.credentials as Credentials);
       setCreateOpen(false);
       setFullNameInput("");
       setRoleInput("");
+      setSchoolInput("");
       toast.success("Compte créé — identifiants générés");
       void fetchUsers();
     } catch (e) {
@@ -288,9 +317,11 @@ export default function AccessPage() {
                               <Button variant="ghost" size="icon" title={u.status === "ACTIVE" ? "Suspendre" : "Réactiver"} onClick={() => toggleStatus(u)}>
                                 {u.status === "ACTIVE" ? <Ban className="size-4 text-warning-foreground" /> : <CircleCheck className="size-4 text-success" />}
                               </Button>
-                              <Button variant="ghost" size="icon" title="Supprimer" onClick={() => setPendingDelete(u)}>
-                                <Trash2 className="size-4 text-destructive" />
-                              </Button>
+                              {canDeleteUsers && (
+                                <Button variant="ghost" size="icon" title="Supprimer" onClick={() => setPendingDelete(u)}>
+                                  <Trash2 className="size-4 text-destructive" />
+                                </Button>
+                              )}
                             </div>
                           )}
                         </TableCell>
@@ -340,6 +371,24 @@ export default function AccessPage() {
                 <SelectContent>{roleOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>
+            {isSuper && (
+              <div className="space-y-2">
+                <Label>Établissement (obligatoire)</Label>
+                <Select value={schoolInput} onValueChange={setSchoolInput}>
+                  <SelectTrigger><SelectValue placeholder="Sélectionner un établissement…" /></SelectTrigger>
+                  <SelectContent>
+                    {establishments.map((est) => (
+                      <SelectItem key={est.id} value={est.id}>
+                        {est.name}{est.city ? ` — ${est.city}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {establishments.length === 0 && (
+                  <p className="text-xs text-destructive">Aucun établissement disponible : créez d'abord un établissement.</p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Annuler</Button>

@@ -6,10 +6,13 @@ import { PageHeader, Pill, SectionCard } from "../components/ui-kit";
 import AiUsageCard from "../components/AiUsageCard";
 import AiProviderCatalogCard from "../components/AiProviderCatalogCard";
 import AiHealthCard from "../components/AiHealthCard";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
+import { Button, Dialog, DialogCloseButton, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABELS, type AcademicYear } from "../lib/types";
-import { apiFetch } from "../lib/api";
+import { setDemoBearerToken } from "../lib/api";
+
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 128;
 
 type AiLength = "standard" | "detaille" | "exhaustif";
 type AiProviderChoice = "auto" | "gemini" | "openrouter" | "huggingface" | "ollama" | "tokenin" | "local";
@@ -64,9 +67,11 @@ const MODEL_OPTIONS: Record<string, { value: string; label: string }[]> = {
 };
 
 export default function SettingsPage() {
-  const { session, signOut, authHeaders, authedFetch, updateEmail, can } = useAuth();
+  const { session, signOut, authedFetch, updateEmail, can } = useAuth();
   const queryClient = useQueryClient();
   const [resetting, setResetting] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetConfirmInput, setResetConfirmInput] = useState("");
   const [adminEmail, setAdminEmail] = useState(session?.email ?? "");
 
   // Année académique
@@ -77,8 +82,12 @@ export default function SettingsPage() {
   const [ayEnd, setAyEnd] = useState("");
   const [savingAy, setSavingAy] = useState(false);
   const canManageYear = can("academic_year.manage");
+  const canReadYear = can("academic_year.read");
+  const canConfigureAi = can("ai.configure");
+  const canAnalyzeAi = can("ai.class_analysis");
+  const canReadAudit = can("audit.read");
   const [aiLabel, setAiLabel] = useState<string | null>(null);
-  const [aiLoading, setAiLoading] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
   const [aiProvider, setAiProvider] = useState<AiProviderChoice>("auto");
   const [aiModel, setAiModel] = useState("");
   const [aiModelCustom, setAiModelCustom] = useState("");
@@ -89,40 +98,57 @@ export default function SettingsPage() {
   const [persistedProvider, setPersistedProvider] = useState<AiProviderChoice>("auto");
   const [persistedLength, setPersistedLength] = useState<AiLength>("exhaustif");
   const [persistedModel, setPersistedModel] = useState("");
-  const catalogLoading = catalog === null;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [savingPwd, setSavingPwd] = useState(false);
 
   const isSuperAdmin = session?.isSuperAdmin ?? false;
   const isAdmin = session?.isAdmin ?? false;
 
   useEffect(() => {
-    apiFetch("/api/ai")
-      .then((r) => r.json())
-      .then((d: { aiEnabled: boolean; label: string }) => setAiLabel(d.aiEnabled ? d.label : null))
-      .catch(() => setAiLabel(null))
-      .finally(() => setAiLoading(false));
-    // Catalogue IA réel (modèles TOKENIN FREE via AIProviderCatalog, dynamique).
-    apiFetch("/api/ai/catalog", { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { providers?: CatalogSection[] } | null) => setCatalog(d?.providers ?? null))
-      .catch(() => setCatalog(null));
-    apiFetch("/api/settings")
-      .then((r) => r.json())
-      .then((d: { provider: AiProviderChoice; model: string; length: AiLength }) => {
-        setPersistedProvider(d.provider ?? "auto");
-        setPersistedLength(d.length ?? "exhaustif");
-        setPersistedModel(d.model ?? "");
-      })
-      .catch(() => {});
-    authedFetch("/api/academic-years")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d: AcademicYear[]) => setYears(Array.isArray(d) ? d : []))
-      .catch(() => setYears([]))
-      .finally(() => setAyLoading(false));
+    if (canAnalyzeAi) {
+      setAiLoading(true);
+      authedFetch("/api/ai")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { aiEnabled?: boolean; label?: string } | null) => setAiLabel(d?.aiEnabled ? (d.label ?? null) : null))
+        .catch(() => setAiLabel(null))
+        .finally(() => setAiLoading(false));
+    } else {
+      setAiLabel(null);
+      setAiLoading(false);
+    }
+    // Catalogue IA réel : réservé aux administrateurs (AUDIT_READ + ADMIN/SUPER_ADMIN).
+    if (canReadAudit && isAdmin) {
+      authedFetch("/api/ai/catalog")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { providers?: CatalogSection[] } | null) => setCatalog(d?.providers ?? null))
+        .catch(() => setCatalog(null));
+    }
+    // Configuration IA : réservée au SUPER_ADMIN (AI_CONFIGURE) — évite tout 403 inutile.
+    if (canConfigureAi) {
+      authedFetch("/api/settings")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { provider?: AiProviderChoice; model?: string; length?: AiLength } | null) => {
+          if (!d) return;
+          setPersistedProvider(d.provider ?? "auto");
+          setPersistedLength(d.length ?? "exhaustif");
+          setPersistedModel(d.model ?? "");
+        })
+        .catch(() => {});
+    }
+    if (canReadYear) {
+      authedFetch("/api/academic-years")
+        .then((r) => (r.ok ? r.json() : []))
+        .then((d: AcademicYear[]) => setYears(Array.isArray(d) ? d : []))
+        .catch(() => setYears([]))
+        .finally(() => setAyLoading(false));
+    } else {
+      setYears([]);
+      setAyLoading(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canAnalyzeAi, canReadAudit, isAdmin, canConfigureAi, canReadYear]);
 
   function resolveProvider(p: AiProviderChoice): string {
     if (p === "auto") return aiLabel ? (aiLabel.includes("Gemini") ? "gemini" : "huggingface") : "local";
@@ -172,12 +198,13 @@ export default function SettingsPage() {
     setSavingAi(true);
     try {
       const model = aiModel === "__custom__" ? aiModelCustom : aiModel;
-      const res = await apiFetch("/api/settings", {
+      const res = await authedFetch("/api/settings", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: aiProvider, model, length: aiLength }),
       });
-      if (!res.ok) throw new Error("Échec de l'enregistrement");
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Échec de l'enregistrement");
       toast.success("Configuration IA enregistrée");
     } catch (e) {
       toast.error("Erreur", { description: (e as Error).message });
@@ -194,8 +221,11 @@ export default function SettingsPage() {
     if (!pwd && !emailChanged) {
       return toast.error("Saisissez un nouveau mot de passe ou un nouvel e-mail");
     }
-    if (pwd && (pwd.length < 6 || pwd.length > 32)) {
-      return toast.error("Le nouveau mot de passe doit contenir entre 6 et 32 caractères");
+    if (pwd && (pwd.length < PASSWORD_MIN_LENGTH || pwd.length > PASSWORD_MAX_LENGTH)) {
+      return toast.error(`Le nouveau mot de passe doit contenir entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères`);
+    }
+    if (pwd && confirmNewPassword && pwd !== confirmNewPassword) {
+      return toast.error("La confirmation du nouveau mot de passe ne correspond pas");
     }
     setSavingPwd(true);
     try {
@@ -204,12 +234,47 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword: pwd || undefined, email: emailChanged ? email : undefined }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Échec de la mise à jour");
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; email?: string; token?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Échec de la mise à jour");
+      if (data.token && session?.environment === "demo") setDemoBearerToken(data.token);
       if (data.email) updateEmail(data.email);
-      toast.success("Identifiants mis à jour", { description: "La modification sera effective à la prochaine connexion." });
+      toast.success("Identifiants mis à jour", { description: "Votre mot de passe a été modifié de manière sécurisée." });
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmNewPassword("");
+    } catch (err) {
+      toast.error("Erreur", { description: (err as Error).message });
+    } finally {
+      setSavingPwd(false);
+    }
+  }
+
+  async function changeOwnPassword(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const pwd = newPassword.trim();
+    if (!currentPassword) {
+      return toast.error("Saisissez votre mot de passe actuel");
+    }
+    if (pwd.length < PASSWORD_MIN_LENGTH || pwd.length > PASSWORD_MAX_LENGTH) {
+      return toast.error(`Le nouveau mot de passe doit contenir entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères`);
+    }
+    if (pwd !== confirmNewPassword) {
+      return toast.error("La confirmation du nouveau mot de passe ne correspond pas");
+    }
+    setSavingPwd(true);
+    try {
+      const res = await authedFetch("/api/auth/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword: pwd }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; token?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Échec de la mise à jour du mot de passe");
+      if (data.token && session?.environment === "demo") setDemoBearerToken(data.token);
+      toast.success("Mot de passe mis à jour", { description: "Les autres sessions actives ont été révoquées." });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
     } catch (err) {
       toast.error("Erreur", { description: (err as Error).message });
     } finally {
@@ -255,7 +320,8 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: "ACTIVE" }),
       });
-      if (!res.ok) throw new Error("Échec de l'activation");
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Échec de l'activation");
       toast.success("Année activée — les autres sont archivées");
       void refreshYears();
     } catch (err) {
@@ -270,7 +336,8 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: "ARCHIVED" }),
       });
-      if (!res.ok) throw new Error("Échec de l'archivage");
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Échec de l'archivage");
       toast.success("Année archivée");
       void refreshYears();
     } catch (err) {
@@ -279,12 +346,21 @@ export default function SettingsPage() {
   }
 
   async function resetData() {
+    if (resetConfirmInput.trim() !== "RESET_DEMO") {
+      return toast.error("Saisissez exactement RESET_DEMO pour confirmer la réinitialisation.");
+    }
     setResetting(true);
     try {
-      const res = await authedFetch("/api/seed?reset=1", { method: "POST", headers: { "Content-Type": "application/json" } });
+      const res = await authedFetch("/api/seed?reset=1&confirm=RESET_DEMO", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
       if (res.status === 401) return;
-      if (!res.ok) throw new Error("Échec de la réinitialisation");
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Échec de la réinitialisation");
       await queryClient.invalidateQueries();
+      setResetDialogOpen(false);
+      setResetConfirmInput("");
       toast.success("Données de démonstration réinitialisées");
     } catch (err) {
       toast.error("Erreur", { description: (err as Error).message });
@@ -461,8 +537,8 @@ export default function SettingsPage() {
 
       {session?.role === "SUPER_ADMIN" && <AiHealthCard />}
 
-      {isSuperAdmin && (
-        <SectionCard title="Sécurité — Super Admin" description="Modifiez votre mot de passe et votre e-mail de connexion." icon={Lock}>
+      {isSuperAdmin ? (
+        <SectionCard title="Sécurité — Super Admin" description="Modifiez votre mot de passe (8 à 128 caractères) et votre e-mail de connexion." icon={Lock}>
           <form onSubmit={changeAdminPassword} className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="pwd-current">Mot de passe actuel</Label>
@@ -470,7 +546,11 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="pwd-next">Nouveau mot de passe</Label>
-              <Input id="pwd-next" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder="Laisser vide pour ne pas changer" />
+              <Input id="pwd-next" type="password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder="8 à 128 caractères (laisser vide pour garder)" />
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="pwd-confirm">Confirmer le nouveau mot de passe</Label>
+              <Input id="pwd-confirm" type="password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} autoComplete="new-password" placeholder="Répétez le nouveau mot de passe" />
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="admin-email">E-mail du compte</Label>
@@ -479,6 +559,28 @@ export default function SettingsPage() {
             <div className="sm:col-span-2">
               <Button type="submit" disabled={savingPwd}>
                 <Lock className="mr-2 size-4" /> {savingPwd ? "Mise à jour…" : "Mettre à jour les identifiants"}
+              </Button>
+            </div>
+          </form>
+        </SectionCard>
+      ) : (
+        <SectionCard title="Sécurité — Mot de passe" description="Modifiez le mot de passe de votre compte (8 à 128 caractères)." icon={Lock}>
+          <form onSubmit={changeOwnPassword} className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="own-pwd-current">Mot de passe actuel</Label>
+              <Input id="own-pwd-current" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="own-pwd-next">Nouveau mot de passe</Label>
+              <Input id="own-pwd-next" type="password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" placeholder="8 à 128 caractères" required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="own-pwd-confirm">Confirmer le mot de passe</Label>
+              <Input id="own-pwd-confirm" type="password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} autoComplete="new-password" placeholder="Répétez le mot de passe" required />
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit" disabled={savingPwd}>
+                <Lock className="mr-2 size-4" /> {savingPwd ? "Mise à jour…" : "Changer mon mot de passe"}
               </Button>
             </div>
           </form>
@@ -541,16 +643,49 @@ export default function SettingsPage() {
         </div>
       </SectionCard>
 
-      {isSuperAdmin && (
+      {isSuperAdmin && session?.environment === "demo" && (
         <SectionCard title="Données de démonstration" description="Réinitialise toutes les tables avec le jeu de données de démonstration (Gabon)." icon={Database}>
           <p className="text-sm text-muted-foreground">
             Cette action efface puis régénère élèves, enseignants, classes, matières, notes, présences, paiements et emplois du temps.
+            Strictement limitée à l'environnement de démonstration.
           </p>
-          <Button variant="destructive" className="mt-4" onClick={resetData} disabled={resetting}>
-            <RotateCcw className="mr-2 size-4" /> {resetting ? "Réinitialisation…" : "Réinitialiser les données"}
+          <Button variant="destructive" className="mt-4" onClick={() => { setResetConfirmInput(""); setResetDialogOpen(true); }} disabled={resetting}>
+            <RotateCcw className="mr-2 size-4" /> Réinitialiser les données DEMO
           </Button>
         </SectionCard>
       )}
+
+      <Dialog open={resetDialogOpen} onOpenChange={(v) => { if (!resetting) setResetDialogOpen(v); }}>
+        <div>
+          <DialogCloseButton onClick={() => { if (!resetting) setResetDialogOpen(false); }} />
+          <DialogHeader>
+            <DialogTitle>Confirmer la réinitialisation DEMO</DialogTitle>
+            <DialogDescription>
+              Saisissez exactement <strong className="font-mono text-foreground">RESET_DEMO</strong> pour confirmer la réinitialisation destructive du jeu de démonstration.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="reset-demo-confirm">Confirmation</Label>
+            <Input
+              id="reset-demo-confirm"
+              value={resetConfirmInput}
+              onChange={(e) => setResetConfirmInput(e.target.value)}
+              placeholder="RESET_DEMO"
+              autoComplete="off"
+            />
+          </div>
+          <DialogFooter className="mt-4">
+            <Button variant="outline" disabled={resetting} onClick={() => setResetDialogOpen(false)}>Annuler</Button>
+            <Button
+              variant="destructive"
+              disabled={resetting || resetConfirmInput.trim() !== "RESET_DEMO"}
+              onClick={resetData}
+            >
+              <RotateCcw className="mr-2 size-4" /> {resetting ? "Réinitialisation…" : "Confirmer la réinitialisation"}
+            </Button>
+          </DialogFooter>
+        </div>
+      </Dialog>
     </div>
   );
 }
