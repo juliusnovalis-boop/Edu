@@ -949,6 +949,32 @@ test("ANO-PF-02/03 : script check-migrations.mjs présent et strictement lecture
   assert.doesNotMatch(dbSection, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE)\s+/i, "aucune écriture SQL dans runDbReadOnlyChecks");
 });
 
+test("Migration 0003 : public.students strict et demo.students gardé par to_regclass", () => {
+  const m3 = read("drizzle/0003_students_user_id.sql");
+  assert.match(m3, /ALTER TABLE "public"\."students" ADD COLUMN IF NOT EXISTS "user_id" text;/, "public.students exigé explicitement");
+  assert.match(m3, /to_regclass\('demo\.students'\) IS NOT NULL/, "demo.students protégé par to_regclass()");
+  assert.doesNotMatch(m3, /^\s*ALTER TABLE "demo"\."students"/m, "plus d'ALTER TABLE non gardé sur demo.students");
+});
+
+test("Schéma Drizzle : 8/9 contraintes natives déclarées + teacher_class_assignments_unique documenté et contrôlé", () => {
+  const schema = read("src/db/schema.ts");
+  for (const name of [
+    "students_user_id_fk",
+    "students_user_id_unique",
+    "teachers_user_id_fk",
+    "teacher_establishment_assignments_unique",
+    "receipts_unique",
+    "qr_codes_token_uniq",
+    "attendance_sessions_qr_token_uniq",
+    "attendance_qr_records_session_student_uniq",
+  ]) {
+    assert.ok(schema.includes(`"${name}"`), `contrainte/index ${name} présent dans schema.ts`);
+  }
+  assert.match(schema, /teacher_class_assignments_unique/, "limite nullsNotDistinct documentée dans schema.ts");
+  const checker = read("scripts/check-migrations.mjs");
+  assert.match(checker, /teacher_class_assignments_unique/, "check-migrations.mjs --db vérifie teacher_class_assignments_unique");
+});
+
 
 
 

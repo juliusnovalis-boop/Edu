@@ -1,4 +1,5 @@
-import { pgTable, text, integer, numeric, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, text, integer, numeric, boolean, index, uniqueIndex, unique, foreignKey } from "drizzle-orm/pg-core";
 
 /**
  * Schéma EduGabon (portage depuis Supabase).
@@ -82,7 +83,14 @@ export const teachers = pgTable("teachers", {
   status: text("status"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-}, (table) => [index("teachers_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("teachers_school_idx").on(table.school_id),
+  foreignKey({
+    name: "teachers_user_id_fk",
+    columns: [table.user_id],
+    foreignColumns: [appUsers.id],
+  }),
+]);
 
 export const students = pgTable("students", {
   id: text("id").primaryKey(),
@@ -101,7 +109,15 @@ export const students = pgTable("students", {
   status: text("status"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-}, (table) => [index("students_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("students_school_idx").on(table.school_id),
+  unique("students_user_id_unique").on(table.user_id),
+  foreignKey({
+    name: "students_user_id_fk",
+    columns: [table.user_id],
+    foreignColumns: [appUsers.id],
+  }),
+]);
 
 /* ====================================================================== *
  *  MODULE — ENSEIGNANTS : affectations multi-établissements / multi-classes
@@ -118,6 +134,9 @@ export const teacherEstablishmentAssignments = pgTable(
     status: text("status"),
     created_at: text("created_at"),
   },
+  (table) => [
+    uniqueIndex("teacher_establishment_assignments_unique").on(table.teacher_id, table.establishment_id),
+  ],
 );
 
 export const teacherClassAssignments = pgTable(
@@ -132,6 +151,9 @@ export const teacherClassAssignments = pgTable(
     school_id: text("school_id"),
     created_at: text("created_at"),
   },
+  // NOTE : teacher_class_assignments_unique (UNIQUE INDEX ... NULLS NOT DISTINCT, PG 15+)
+  // reste géré en SQL par drizzle/0001 & 0004 (drizzle-orm 0.45.2 ne supporte pas
+  // .nullsNotDistinct() sur uniqueIndex) et vérifié par scripts/check-migrations.mjs --db.
   (table) => [index("teacher_class_assignments_school_idx").on(table.school_id)],
 );
 
@@ -252,7 +274,11 @@ export const qrCodes = pgTable("qr_codes", {
   expires_at: text("expires_at"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-}, (table) => [index("qr_codes_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("qr_codes_school_idx").on(table.school_id),
+  index("qr_codes_linked_status_idx").on(table.school_id, table.type, table.linked_id, table.status),
+  uniqueIndex("qr_codes_token_uniq").on(table.token).where(sql`${table.token} IS NOT NULL`),
+]);
 
 export const digitalDocuments = pgTable("digital_documents", {
   id: text("id").primaryKey(),
@@ -277,7 +303,10 @@ export const attendanceSessions = pgTable("attendance_sessions", {
   created_by: text("created_by"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-}, (table) => [index("attendance_sessions_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("attendance_sessions_school_idx").on(table.school_id),
+  uniqueIndex("attendance_sessions_qr_token_uniq").on(table.qr_token).where(sql`${table.qr_token} IS NOT NULL`),
+]);
 
 export const attendanceQrRecords = pgTable("attendance_qr_records", {
   id: text("id").primaryKey(),
@@ -287,7 +316,12 @@ export const attendanceQrRecords = pgTable("attendance_qr_records", {
   status: text("status"),
   school_id: text("school_id"),
   created_at: text("created_at"),
-}, (table) => [index("attendance_qr_records_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("attendance_qr_records_school_idx").on(table.school_id),
+  uniqueIndex("attendance_qr_records_session_student_uniq")
+    .on(table.session_id, table.student_id)
+    .where(sql`${table.session_id} IS NOT NULL AND ${table.student_id} IS NOT NULL`),
+]);
 
 export const qrScanHistory = pgTable("qr_scan_history", {
   id: text("id").primaryKey(),
@@ -821,4 +855,7 @@ export const communicationReceipts = pgTable("communication_receipts", {
   school_id: text("school_id"),
   delivered_at: text("delivered_at"),
   read_at: text("read_at"),
-}, (table) => [index("communication_receipts_school_idx").on(table.school_id)]);
+}, (table) => [
+  index("communication_receipts_school_idx").on(table.school_id),
+  uniqueIndex("receipts_unique").on(table.message_id, table.user_id),
+]);

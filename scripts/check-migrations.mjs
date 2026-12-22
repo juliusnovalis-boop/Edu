@@ -122,11 +122,11 @@ function runStaticChecks() {
   if (fs.existsSync(SCHEMA_PATH)) {
     const schema = fs.readFileSync(SCHEMA_PATH, "utf8");
     const tables = [...schema.matchAll(/pgTable\(\s*"([^"]+)"/g)].map((m) => m[1]);
-    const refCount = (schema.match(/\.references\(/g) || []).length;
-    const uniqCount = (schema.match(/\.unique\(/g) || []).length;
+    const refCount = (schema.match(/\.references\(|foreignKey\(/g) || []).length;
+    const uniqCount = (schema.match(/\.unique\(|unique\(/g) || []).length;
     const uniqIdxCount = (schema.match(/uniqueIndex\(/g) || []).length;
     console.log(
-      `schema.ts : ${tables.length} tables, ${refCount} .references(), ${uniqCount} .unique(), ${uniqIdxCount} uniqueIndex().`,
+      `schema.ts : ${tables.length} tables, ${refCount} FK (.references/foreignKey), ${uniqCount} UNIQUE (.unique/unique), ${uniqIdxCount} uniqueIndex().`,
     );
 
     const allUpSql = upFiles.map((f) => fs.readFileSync(path.join(DRIZZLE_DIR, f), "utf8")).join("\n");
@@ -135,11 +135,23 @@ function runStaticChecks() {
       ...[...allUpSql.matchAll(/CREATE UNIQUE INDEX IF NOT EXISTS\s+"([a-z_]+)"/gi)].map((m) => m[1]),
     ]);
     const missingInSchema = [...sqlConstraints].filter((name) => !schema.includes(name));
+    const uncommentedMissing = [...sqlConstraints].filter((name) => {
+      const idx = schema.indexOf(name);
+      if (idx === -1) return true;
+      const lineStart = schema.lastIndexOf("\n", idx) + 1;
+      return schema.slice(lineStart, idx).trimStart().startsWith("//");
+    });
     if (missingInSchema.length > 0) {
       findings.push({
         level: "WARN",
         code: "SCHEMA_SQL_CONSTRAINT_DRIFT",
-        message: `${missingInSchema.length} contrainte(s)/index unique(s) existent uniquement en SQL manuel (absents de schema.ts) : ${missingInSchema.sort().join(", ")}. Ne pas utiliser drizzle-kit push sur une BDD vierge en supposant ces contraintes présentes.`,
+        message: `${missingInSchema.length} contrainte(s)/index unique(s) absents de schema.ts : ${missingInSchema.sort().join(", ")}.`,
+      });
+    } else if (uncommentedMissing.length > 0) {
+      findings.push({
+        level: "INFO",
+        code: "SQL_MANAGED_CONSTRAINTS",
+        message: `${uncommentedMissing.length} index SQL géré(s) hors Drizzle (limite nullsNotDistinct sur uniqueIndex) et contrôlé(s) en mode --db : ${uncommentedMissing.sort().join(", ")}.`,
       });
     }
   }
@@ -232,6 +244,41 @@ async function runDbReadOnlyChecks() {
         const code = err && typeof err === "object" && "code" in err ? String(err.code) : "ERR";
         console.log(`  [SKIP] ${c.label} (${code})`);
       }
+    }
+
+    // Vérification explicite de la présence des 9 contraintes / index uniques critiques.
+    const requiredConstraints = [
+      "students_user_id_fk",
+      "students_user_id_unique",
+      "teachers_user_id_fk",
+    ];
+    const requiredUniqueIndexes = [
+      "teacher_establishment_assignments_unique",
+      "teacher_class_assignments_unique",
+      "receipts_unique",
+      "qr_codes_token_uniq",
+      "attendance_sessions_qr_token_uniq",
+      "attendance_qr_records_session_student_uniq",
+    ];
+    const conRes = await client.query(
+      `SELECT conname FROM pg_constraint WHERE conname = ANY($1::text[])`,
+      [requiredConstraints],
+    );
+    const presentCons = new Set(conRes.rows.map((r) => r.conname));
+    for (const name of requiredConstraints) {
+      const ok = presentCons.has(name);
+      console.log(`  ${ok ? "OK" : "MISSING"} — contrainte ${name}`);
+      if (!ok) process.exitCode = 1;
+    }
+    const idxRes = await client.query(
+      `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ANY($1::text[])`,
+      [requiredUniqueIndexes],
+    );
+    const presentIdx = new Set(idxRes.rows.map((r) => r.indexname));
+    for (const name of requiredUniqueIndexes) {
+      const ok = presentIdx.has(name);
+      console.log(`  ${ok ? "OK" : "MISSING"} — index unique ${name}`);
+      if (!ok) process.exitCode = 1;
     }
   } finally {
     await client.end();
