@@ -956,12 +956,10 @@ test("Migration 0003 : public.students strict et demo.students gardé par to_reg
   assert.doesNotMatch(m3, /^\s*ALTER TABLE "demo"\."students"/m, "plus d'ALTER TABLE non gardé sur demo.students");
 });
 
-test("Schéma Drizzle : 8/9 contraintes natives déclarées + teacher_class_assignments_unique documenté et contrôlé", () => {
+test("Schéma Drizzle : 6/9 contraintes natives sans schéma codé en dur + 3 SQL-managed vérifiées strictement par schéma", () => {
   const schema = read("src/db/schema.ts");
   for (const name of [
-    "students_user_id_fk",
     "students_user_id_unique",
-    "teachers_user_id_fk",
     "teacher_establishment_assignments_unique",
     "receipts_unique",
     "qr_codes_token_uniq",
@@ -970,11 +968,29 @@ test("Schéma Drizzle : 8/9 contraintes natives déclarées + teacher_class_assi
   ]) {
     assert.ok(schema.includes(`"${name}"`), `contrainte/index ${name} présent dans schema.ts`);
   }
-  assert.match(schema, /teacher_class_assignments_unique/, "limite nullsNotDistinct documentée dans schema.ts");
+  // Aucune FK Drizzle vers pgTable ne doit forcer REFERENCES "public"."app_users" en prod.
+  assert.doesNotMatch(schema, /\bforeignKey\s*\(/, "plus de foreignKey() Drizzle qualifié en schéma public");
+  for (const sqlManaged of [
+    "students_user_id_fk",
+    "teachers_user_id_fk",
+    "teacher_class_assignments_unique",
+  ]) {
+    assert.ok(schema.includes(sqlManaged), `contrainte/index SQL-managed ${sqlManaged} documenté dans schema.ts`);
+  }
   const checker = read("scripts/check-migrations.mjs");
-  assert.match(checker, /teacher_class_assignments_unique/, "check-migrations.mjs --db vérifie teacher_class_assignments_unique");
+  assert.match(checker, /sn\.nspname = \$1/, "check-migrations.mjs --db filtre strictement pg_constraint par schéma");
+  assert.match(checker, /tn\.nspname <> \$1/, "check-migrations.mjs --db détecte les FK croisées");
+  assert.match(checker, /indnullsnotdistinct/, "check-migrations.mjs --db vérifie NULLS NOT DISTINCT");
 });
 
-
+test("Migrations 0000 et 0002 : isolation stricte par schéma et absence de dépendance obligatoire à demo", () => {
+  const m0 = read("drizzle/0000_unify_access.sql");
+  const scopedMatches = m0.match(/connamespace\s*=\s*\(SELECT oid FROM pg_namespace WHERE nspname = current_schema\(\)\)/g) || [];
+  assert.equal(scopedMatches.length, 3, "les 3 vérifications pg_constraint de 0000 sont scopées à current_schema()");
+  const m2 = read("drizzle/0002_knowledge_resources.sql");
+  assert.ok(m2.includes("\nCREATE TABLE IF NOT EXISTS \"knowledge_resources\""), "0002 a de vrais sauts de ligne exécutables");
+  assert.match(m2, /current_schema\(\) = 'public'\s+AND EXISTS \(SELECT 1 FROM pg_namespace WHERE nspname = 'demo'\)/, "0002 garde la copie demo à DEMO uniquement");
+  assert.doesNotMatch(m2, /^\s*CREATE TABLE IF NOT EXISTS "demo"\./m, "aucune création non gardée dans le schéma demo");
+});
 
 

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, numeric, boolean, index, uniqueIndex, unique, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, numeric, boolean, index, uniqueIndex, unique } from "drizzle-orm/pg-core";
 
 /**
  * Schéma EduGabon (portage depuis Supabase).
@@ -85,11 +85,11 @@ export const teachers = pgTable("teachers", {
   created_at: text("created_at"),
 }, (table) => [
   index("teachers_school_idx").on(table.school_id),
-  foreignKey({
-    name: "teachers_user_id_fk",
-    columns: [table.user_id],
-    foreignColumns: [appUsers.id],
-  }),
+  // NOTE : teachers_user_id_fk (FOREIGN KEY (user_id) REFERENCES app_users(id)) est géré
+  // en SQL par drizzle/0000_unify_access.sql (scope current_schema()) car drizzle-kit 0.31.10
+  // qualifie toute FK vers un pgTable en `REFERENCES "public"."app_users"("id")`, ce qui
+  // casserait un push `prod` isolé (42P01) ou créerait une FK croisée prod -> public.
+  // Vérifié strictement par schéma dans scripts/check-migrations.mjs --db.
 ]);
 
 export const students = pgTable("students", {
@@ -112,11 +112,9 @@ export const students = pgTable("students", {
 }, (table) => [
   index("students_school_idx").on(table.school_id),
   unique("students_user_id_unique").on(table.user_id),
-  foreignKey({
-    name: "students_user_id_fk",
-    columns: [table.user_id],
-    foreignColumns: [appUsers.id],
-  }),
+  // NOTE : students_user_id_fk (FOREIGN KEY (user_id) REFERENCES app_users(id)) est géré
+  // en SQL par drizzle/0000_unify_access.sql (scope current_schema()) — même limite
+  // drizzle-kit 0.31.10 (REFERENCES "public"."app_users"). Vérifié par check-migrations.mjs --db.
 ]);
 
 /* ====================================================================== *

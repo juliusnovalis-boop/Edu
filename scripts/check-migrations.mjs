@@ -151,7 +151,7 @@ function runStaticChecks() {
       findings.push({
         level: "INFO",
         code: "SQL_MANAGED_CONSTRAINTS",
-        message: `${uncommentedMissing.length} index SQL géré(s) hors Drizzle (limite nullsNotDistinct sur uniqueIndex) et contrôlé(s) en mode --db : ${uncommentedMissing.sort().join(", ")}.`,
+        message: `${uncommentedMissing.length} contrainte(s)/index SQL géré(s) hors Drizzle (limites drizzle-kit 0.31.10 : FK schemaTo="public" et nullsNotDistinct sur uniqueIndex) et contrôlé(s) strictement par schéma en mode --db : ${uncommentedMissing.sort().join(", ")}.`,
       });
     }
   }
@@ -166,11 +166,15 @@ function runStaticChecks() {
         message: `${f} utilise NULLS NOT DISTINCT (PostgreSQL 15+ requis).`,
       });
     }
-    if (/"demo"\./i.test(sql) && !/to_regclass\(\s*'demo\./i.test(sql)) {
+    if (
+      /"demo"\./i.test(sql) &&
+      !/to_regclass\(\s*'demo\./i.test(sql) &&
+      !/nspname\s*=\s*'demo'/i.test(sql)
+    ) {
       findings.push({
         level: "INFO",
         code: "DEMO_SCHEMA_ASSUMED",
-        message: `${f} référence directement le schéma "demo" sans garde to_regclass().`,
+        message: `${f} référence directement le schéma "demo" sans garde to_regclass() / pg_namespace.`,
       });
     }
   }
@@ -246,38 +250,200 @@ async function runDbReadOnlyChecks() {
       }
     }
 
-    // Vérification explicite de la présence des 9 contraintes / index uniques critiques.
+    // Résolution stricte du schéma cible (--schema=<nom>, sinon current_schema()).
+    const schemaArg = [...args].find((a) => a.startsWith("--schema="));
+    const curRes = await client.query("SELECT current_schema() AS s");
+    const targetSchema = schemaArg ? schemaArg.slice("--schema=".length).trim() : (curRes.rows[0]?.s ?? "public");
+    if (!/^[a-z_][a-z0-9_]*$/i.test(targetSchema)) {
+      console.error(`  [ERROR] Nom de schéma invalide : ${targetSchema}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Schéma vérifié : ${targetSchema}`);
+
+    // Vérification stricte par schéma des 9 contraintes / index uniques critiques
+    // via pg_constraint, pg_class, pg_namespace, pg_index, pg_indexes, pg_attribute.
     const requiredConstraints = [
-      "students_user_id_fk",
-      "students_user_id_unique",
-      "teachers_user_id_fk",
-    ];
-    const requiredUniqueIndexes = [
-      "teacher_establishment_assignments_unique",
-      "teacher_class_assignments_unique",
-      "receipts_unique",
-      "qr_codes_token_uniq",
-      "attendance_sessions_qr_token_uniq",
-      "attendance_qr_records_session_student_uniq",
+      {
+        name: "students_user_id_fk",
+        table: "students",
+        type: "f",
+        cols: ["user_id"],
+        refSchema: targetSchema,
+        refTable: "app_users",
+        refCols: ["id"],
+      },
+      {
+        name: "students_user_id_unique",
+        table: "students",
+        type: "u",
+        cols: ["user_id"],
+      },
+      {
+        name: "teachers_user_id_fk",
+        table: "teachers",
+        type: "f",
+        cols: ["user_id"],
+        refSchema: targetSchema,
+        refTable: "app_users",
+        refCols: ["id"],
+      },
     ];
     const conRes = await client.query(
-      `SELECT conname FROM pg_constraint WHERE conname = ANY($1::text[])`,
-      [requiredConstraints],
+      `SELECT
+         con.conname AS name,
+         sn.nspname AS src_schema,
+         sc.relname AS src_table,
+         con.contype AS contype,
+         ARRAY(
+           SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+           JOIN pg_attribute a ON a.attrelid = sc.oid AND a.attnum = k.attnum
+           ORDER BY k.ord
+         ) AS src_cols,
+         tn.nspname AS ref_schema,
+         tc.relname AS ref_table,
+         ARRAY(
+           SELECT a.attname::text FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+           JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = k.attnum
+           ORDER BY k.ord
+         ) AS ref_cols
+       FROM pg_constraint con
+       JOIN pg_class sc ON sc.oid = con.conrelid
+       JOIN pg_namespace sn ON sn.oid = con.connamespace
+       LEFT JOIN pg_class tc ON tc.oid = con.confrelid
+       LEFT JOIN pg_namespace tn ON tn.oid = tc.relnamespace
+       WHERE sn.nspname = $1 AND con.conname = ANY($2::text[])`,
+      [targetSchema, requiredConstraints.map((c) => c.name)],
     );
-    const presentCons = new Set(conRes.rows.map((r) => r.conname));
-    for (const name of requiredConstraints) {
-      const ok = presentCons.has(name);
-      console.log(`  ${ok ? "OK" : "MISSING"} — contrainte ${name}`);
+    const conMap = new Map(conRes.rows.map((r) => [r.name, r]));
+    for (const spec of requiredConstraints) {
+      const row = conMap.get(spec.name);
+      if (!row) {
+        console.log(`  MISSING — ${targetSchema}.${spec.table}.${spec.name}`);
+        process.exitCode = 1;
+        continue;
+      }
+      const sameTable = row.src_schema === targetSchema && row.src_table === spec.table;
+      const sameType = row.contype === spec.type;
+      const sameCols = JSON.stringify(row.src_cols) === JSON.stringify(spec.cols);
+      const sameRef =
+        spec.type !== "f" ||
+        (row.ref_schema === spec.refSchema &&
+          row.ref_table === spec.refTable &&
+          JSON.stringify(row.ref_cols) === JSON.stringify(spec.refCols));
+      const ok = sameTable && sameType && sameCols && sameRef;
+      const detail =
+        spec.type === "f"
+          ? `${row.src_schema}.${row.src_table}(${row.src_cols.join(",")}) -> ${row.ref_schema}.${row.ref_table}(${row.ref_cols.join(",")})`
+          : `${row.src_schema}.${row.src_table}(${row.src_cols.join(",")}) type=${row.contype}`;
+      console.log(`  ${ok ? "OK" : "MISMATCH"} — contrainte ${spec.name} [${detail}]`);
       if (!ok) process.exitCode = 1;
     }
-    const idxRes = await client.query(
-      `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ANY($1::text[])`,
-      [requiredUniqueIndexes],
+
+    // Vérification globale : AUCUNE clé étrangère de targetSchema ne doit pointer vers un autre schéma.
+    const crossFkRes = await client.query(
+      `SELECT sc.relname AS src_table, con.conname AS name, tn.nspname AS ref_schema, tc.relname AS ref_table
+       FROM pg_constraint con
+       JOIN pg_class sc ON sc.oid = con.conrelid
+       JOIN pg_namespace sn ON sn.oid = con.connamespace
+       JOIN pg_class tc ON tc.oid = con.confrelid
+       JOIN pg_namespace tn ON tn.oid = tc.relnamespace
+       WHERE sn.nspname = $1 AND con.contype = 'f' AND tn.nspname <> $1`,
+      [targetSchema],
     );
-    const presentIdx = new Set(idxRes.rows.map((r) => r.indexname));
-    for (const name of requiredUniqueIndexes) {
-      const ok = presentIdx.has(name);
-      console.log(`  ${ok ? "OK" : "MISSING"} — index unique ${name}`);
+    if (crossFkRes.rows.length > 0) {
+      for (const fk of crossFkRes.rows) {
+        console.log(`  ALERT — FK croisée interdite : ${targetSchema}.${fk.src_table}.${fk.name} -> ${fk.ref_schema}.${fk.ref_table}`);
+      }
+      process.exitCode = 1;
+    } else {
+      console.log(`  OK (0) — Aucune clé étrangère croisée depuis le schéma ${targetSchema}`);
+    }
+
+    const requiredUniqueIndexes = [
+      {
+        name: "teacher_establishment_assignments_unique",
+        table: "teacher_establishment_assignments",
+        cols: ["teacher_id", "establishment_id"],
+        nullsNotDistinct: false,
+        predTerms: [],
+      },
+      {
+        name: "teacher_class_assignments_unique",
+        table: "teacher_class_assignments",
+        cols: ["teacher_id", "class_id", "subject_id"],
+        nullsNotDistinct: true,
+        predTerms: [],
+      },
+      {
+        name: "receipts_unique",
+        table: "communication_receipts",
+        cols: ["message_id", "user_id"],
+        nullsNotDistinct: false,
+        predTerms: [],
+      },
+      {
+        name: "qr_codes_token_uniq",
+        table: "qr_codes",
+        cols: ["token"],
+        nullsNotDistinct: false,
+        predTerms: ["token IS NOT NULL"],
+      },
+      {
+        name: "attendance_sessions_qr_token_uniq",
+        table: "attendance_sessions",
+        cols: ["qr_token"],
+        nullsNotDistinct: false,
+        predTerms: ["qr_token IS NOT NULL"],
+      },
+      {
+        name: "attendance_qr_records_session_student_uniq",
+        table: "attendance_qr_records",
+        cols: ["session_id", "student_id"],
+        nullsNotDistinct: false,
+        predTerms: ["session_id IS NOT NULL", "student_id IS NOT NULL"],
+      },
+    ];
+    const idxRes = await client.query(
+      `SELECT
+         ic.relname AS name,
+         tn.nspname AS schema_name,
+         tc.relname AS table_name,
+         ix.indisunique AS is_unique,
+         ix.indnullsnotdistinct AS nulls_not_distinct,
+         ARRAY(
+           SELECT a.attname::text FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+           JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = k.attnum
+           ORDER BY k.ord
+         ) AS cols,
+         pg_get_expr(ix.indpred, ix.indrelid) AS pred,
+         pi.indexdef AS indexdef
+       FROM pg_index ix
+       JOIN pg_class ic ON ic.oid = ix.indexrelid
+       JOIN pg_class tc ON tc.oid = ix.indrelid
+       JOIN pg_namespace tn ON tn.oid = tc.relnamespace
+       LEFT JOIN pg_indexes pi ON pi.schemaname = tn.nspname AND pi.tablename = tc.relname AND pi.indexname = ic.relname
+       WHERE tn.nspname = $1 AND ic.relname = ANY($2::text[])`,
+      [targetSchema, requiredUniqueIndexes.map((i) => i.name)],
+    );
+    const idxMap = new Map(idxRes.rows.map((r) => [r.name, r]));
+    for (const spec of requiredUniqueIndexes) {
+      const row = idxMap.get(spec.name);
+      if (!row) {
+        console.log(`  MISSING — ${targetSchema}.${spec.table}.${spec.name}`);
+        process.exitCode = 1;
+        continue;
+      }
+      const sameTable = row.schema_name === targetSchema && row.table_name === spec.table;
+      const isUnique = row.is_unique === true;
+      const sameCols = JSON.stringify(row.cols) === JSON.stringify(spec.cols);
+      const sameNulls = spec.nullsNotDistinct ? row.nulls_not_distinct === true : true;
+      const predStr = String(row.pred ?? "").replace(/[()"]/g, "");
+      const samePred = spec.predTerms.every((t) => predStr.toUpperCase().includes(t.toUpperCase()));
+      const ok = sameTable && isUnique && sameCols && sameNulls && samePred;
+      const nnd = row.nulls_not_distinct ? " NULLS NOT DISTINCT" : "";
+      const where = row.pred ? ` WHERE ${row.pred}` : "";
+      console.log(`  ${ok ? "OK" : "MISMATCH"} — index unique ${spec.name} [${row.schema_name}.${row.table_name}(${row.cols.join(",")})${nnd}${where}]`);
       if (!ok) process.exitCode = 1;
     }
   } finally {

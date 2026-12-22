@@ -27,13 +27,15 @@ CREATE TABLE IF NOT EXISTS "public"."account_lock" (
   "updated_at" text NOT NULL
 );
 
--- Réplique dans le schéma démo si la base de démo est présente.
+-- Réplique dans l'ancien schéma de quarantaine `demo` uniquement s'il existe.
 DO $$
 BEGIN
-  IF to_regclass('demo.rate_limit_buckets') IS NULL AND to_regclass('public.rate_limit_buckets') IS NOT NULL THEN
-    CREATE TABLE IF NOT EXISTS "demo"."rate_limit_buckets" (LIKE "public"."rate_limit_buckets" INCLUDING ALL);
-  END IF;
-  IF to_regclass('demo.account_lock') IS NULL AND to_regclass('public.account_lock') IS NOT NULL THEN
-    CREATE TABLE IF NOT EXISTS "demo"."account_lock" (LIKE "public"."account_lock" INCLUDING ALL);
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'demo') THEN
+    IF to_regclass('demo.rate_limit_buckets') IS NULL AND to_regclass('public.rate_limit_buckets') IS NOT NULL THEN
+      CREATE TABLE IF NOT EXISTS "demo"."rate_limit_buckets" (LIKE "public"."rate_limit_buckets" INCLUDING ALL);
+    END IF;
+    IF to_regclass('demo.account_lock') IS NULL AND to_regclass('public.account_lock') IS NOT NULL THEN
+      CREATE TABLE IF NOT EXISTS "demo"."account_lock" (LIKE "public"."account_lock" INCLUDING ALL);
+    END IF;
   END IF;
 END $$;
