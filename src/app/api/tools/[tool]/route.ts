@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { aiGuard } from "@/lib/server/ai-guard";
 import { aiGateway, AiGatewayError } from "@/lib/server/ai-gateway";
 import { PERMISSIONS } from "@/lib/server/rbac";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -86,7 +87,7 @@ export async function POST(
             : 503;
       return NextResponse.json({ error: `Service IA indisponible (${e.code}).` }, { status });
     }
-    console.error("[api/tools]", e);
+    logSafeError("api/tools", e);
     return NextResponse.json({ error: "Erreur lors du traitement." }, { status: 500 });
   }
 }

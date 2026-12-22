@@ -45,7 +45,8 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 export default function AiProviderCatalogCard() {
-  const { authHeaders, can } = useAuth();
+  const { authHeaders, can, session } = useAuth();
+  const allowed = session?.role === "SUPER_ADMIN" && can("audit.read");
   const [data, setData] = useState<CatalogData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,9 +64,9 @@ export default function AiProviderCatalogCard() {
       .finally(() => setLoading(false));
   }, [authHeaders]);
 
-  useEffect(() => { if (can("audit.read")) load(); }, [load, can]);
+  useEffect(() => { if (allowed) load(); }, [load, allowed]);
 
-  if (!can("audit.read")) return null;
+  if (!allowed) return null;
 
   return (
     <SectionCard title="Providers IA" description="Catalogue dynamique — modèles réellement disponibles (gratuits uniquement)." icon={Boxes}>

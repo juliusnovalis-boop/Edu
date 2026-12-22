@@ -4,6 +4,7 @@ import { buildDataContext, buildSystemPrompt, cleanAiOutput, localSchoolAnalysis
 import { aiGuard } from "@/lib/server/ai-guard";
 import { PERMISSIONS } from "@/lib/server/rbac";
 import { aiGateway, AiGatewayError } from "@/lib/server/ai-gateway";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
       throw gwErr;
     }
   } catch (error) {
-    console.error("[api/ai]", error);
+    logSafeError("api/ai", error);
     return NextResponse.json({ error: "Erreur interne du service IA." }, { status: 500 });
   }
 }

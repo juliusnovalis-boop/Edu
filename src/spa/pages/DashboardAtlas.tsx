@@ -56,8 +56,8 @@ function SparkBar({ values, color }: { values: number[]; color: string }) {
   );
 }
 
-function KPICard({ label, value, decimals = 0, suffix = "", hint, delta, color, sparkValues, to }:
-  { label: string; value: number; decimals?: number; suffix?: string; hint: string; delta: string; color: string; sparkValues: number[]; to: string }) {
+function KPICard({ label, value, decimals = 0, suffix = "", hint, delta, color, sparkValues, to, loading = false, error = false }:
+  { label: string; value: number; decimals?: number; suffix?: string; hint: string; delta: string; color: string; sparkValues: number[]; to: string; loading?: boolean; error?: boolean }) {
   return (
     <Link to={to} className="group block rounded-2xl bg-card border border-border p-5 transition-all hover:shadow-[var(--card-shadow-hover)]"
       style={{ boxShadow: "var(--card-shadow)" }}>
@@ -65,12 +65,14 @@ function KPICard({ label, value, decimals = 0, suffix = "", hint, delta, color, 
         <div>
           <p className="text-[11.5px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
           <p className="mt-1.5 text-[2.6rem] font-bold leading-none tracking-tight text-foreground">
-            <CountUp value={value} decimals={decimals} suffix={suffix} duration={1200} />
+            {loading ? "…" : error ? "—" : <CountUp value={value} decimals={decimals} suffix={suffix} duration={1200} />}
           </p>
-          <p className="mt-1 text-[11.5px] text-muted-foreground">{hint}</p>
+          <p className="mt-1 text-[11.5px] text-muted-foreground">
+            {loading ? "Chargement…" : error ? "Indisponible (erreur de chargement)" : hint}
+          </p>
         </div>
         <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: color + "22", color }}>
-          {delta}
+          {error ? "Erreur" : loading ? "…" : delta}
         </span>
       </div>
       <div className="mt-4">
@@ -78,7 +80,7 @@ function KPICard({ label, value, decimals = 0, suffix = "", hint, delta, color, 
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
         <div className="h-full rounded-full transition-all duration-1000"
-          style={{ width: `${Math.min(100, value)}%`, backgroundColor: color }} />
+          style={{ width: `${loading || error ? 0 : Math.min(100, value)}%`, backgroundColor: color }} />
       </div>
     </Link>
   );
@@ -93,6 +95,15 @@ export default function DashboardAtlas() {
   const grades     = useRows<Grade>("grades");
   const attendance = useRows<Attendance>("attendance");
   const payments   = useRows<Payment>("payments");
+
+  const hasDataError =
+    students.isError ||
+    teachers.isError ||
+    subjects.isError ||
+    classes.isError ||
+    grades.isError ||
+    attendance.isError ||
+    payments.isError;
 
   const G = grades.data ?? [];
   const A = attendance.data ?? [];
@@ -164,6 +175,18 @@ export default function DashboardAtlas() {
         </div>
       </FadeContent>
 
+      {/* ── Alerte si au moins une source du tableau de bord échoue ── */}
+      {hasDataError && (
+        <div
+          role="alert"
+          className="mb-5 flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-[12.5px] text-muted-foreground"
+          style={{ boxShadow: "var(--card-shadow)" }}
+        >
+          <TriangleAlert className="size-4 shrink-0 text-[var(--stamp)]" />
+          <span>Certaines données du tableau de bord n&apos;ont pas pu être chargées. Les indicateurs concernés sont affichés comme indisponibles.</span>
+        </div>
+      )}
+
       {/* ── Layout 3 colonnes ── */}
       <div className="grid gap-5 lg:grid-cols-[1fr_1fr_300px]">
 
@@ -173,13 +196,16 @@ export default function DashboardAtlas() {
           <div className="stagger grid gap-4 sm:grid-cols-3">
             <KPICard label="Taux de présence" value={pct} suffix="%" hint={`${A.length} pointages`}
               delta="+2.4%" color="var(--chart-1)"
-              sparkValues={[82, 88, 85, 90, 87, pct]} to="/attendance" />
+              sparkValues={[82, 88, 85, 90, 87, pct]} to="/attendance"
+              loading={attendance.isLoading} error={attendance.isError} />
             <KPICard label="Moyenne générale" value={avg} decimals={2} hint="Toutes matières"
               delta="+3.2%" color="var(--chart-2)"
-              sparkValues={[11, 12.5, 13, 12.8, 13.2, avg]} to="/grades" />
+              sparkValues={[11, 12.5, 13, 12.8, 13.2, avg]} to="/grades"
+              loading={grades.isLoading} error={grades.isError} />
             <KPICard label="Devoirs rendus" value={94} suffix="%" hint={`${G.length} évaluations`}
               delta="+5.1%" color="var(--chart-3)"
-              sparkValues={[80, 85, 88, 90, 92, 94]} to="/bulletins" />
+              sparkValues={[80, 85, 88, 90, 92, 94]} to="/bulletins"
+              loading={grades.isLoading} error={grades.isError} />
           </div>
 
           {/* Emploi du temps + graphe progression */}
@@ -221,7 +247,15 @@ export default function DashboardAtlas() {
                   Voir tout <ArrowUpRight className="size-3" />
                 </Link>
               </div>
-              {perTerm.length ? (
+              {grades.isLoading ? (
+                <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
+                  Chargement des notes…
+                </div>
+              ) : grades.isError ? (
+                <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
+                  Impossible de charger les notes
+                </div>
+              ) : perTerm.length ? (
                 <ResponsiveContainer width="100%" height={200}>
                   <LineChart data={perTerm}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
@@ -279,8 +313,16 @@ export default function DashboardAtlas() {
               <TrendingUp className="size-5" />
               <span className="text-[13px] font-bold">Recettes</span>
             </div>
-            <p className="text-[1.5rem] font-bold">{formatMoney(revenue)}</p>
-            <p className="mt-1 text-[11px] opacity-80">{P.length} transactions enregistrées</p>
+            <p className="text-[1.5rem] font-bold">
+              {payments.isLoading ? "…" : payments.isError ? "—" : formatMoney(revenue)}
+            </p>
+            <p className="mt-1 text-[11px] opacity-80">
+              {payments.isLoading
+                ? "Chargement des transactions…"
+                : payments.isError
+                  ? "Données financières indisponibles"
+                  : `${P.length} transactions enregistrées`}
+            </p>
             <Link to="/payments" className="mt-3 flex items-center gap-1 text-[11.5px] font-semibold opacity-90 hover:opacity-100">
               Voir les paiements <ChevronRight className="size-3" />
             </Link>
@@ -393,7 +435,13 @@ export default function DashboardAtlas() {
               </Link>
             </div>
             <div className="space-y-2.5">
-              {(S.slice(0, 5)).map((s, i) => (
+              {students.isLoading ? (
+                <p className="text-[12px] text-muted-foreground">Chargement des élèves…</p>
+              ) : students.isError ? (
+                <p className="text-[12px] text-muted-foreground">Impossible de charger les élèves.</p>
+              ) : S.length === 0 ? (
+                <p className="text-[12px] text-muted-foreground">Aucun élève enregistré.</p>
+              ) : (S.slice(0, 5)).map((s, i) => (
                 <div key={s.id} className="flex items-center gap-3">
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
                     style={{

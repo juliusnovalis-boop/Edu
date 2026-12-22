@@ -577,7 +577,7 @@ test("LOT2 ANO-09 : politique mot de passe 8-128, route self-service & confirmat
   assert.doesNotMatch(settings, /pwd\.length < 6 \|\| pwd\.length > 32/, "ancien contrôle 6-32 supprimé");
   assert.match(settings, /\/api\/seed\?reset=1&confirm=RESET_DEMO/, "confirm=RESET_DEMO envoyé après confirmation");
   assert.match(settings, /if \(canConfigureAi\)/, "fetch /api/settings protégé par permission");
-  assert.match(settings, /if \(canReadAudit && isAdmin\)/, "fetch /api/ai/catalog protégé par rôle/permission");
+  assert.match(settings, /if \(canReadAudit && isSuperAdmin\)/, "fetch /api/ai/catalog réservé au SUPER_ADMIN");
 
   const pwdRoute = read("src/app/api/auth/password/route.ts");
   assert.match(pwdRoute, /verifyPassword\(current/, "vérification du mot de passe actuel");
@@ -777,7 +777,7 @@ test("LOT5 ANO-22 résiduel : les 13 routes API ne retournent plus (error as Err
       /NextResponse\.json\([^)]*\(error as Error\)\.message/,
       `${r} ne doit pas exposer (error as Error).message`,
     );
-    assert.match(src, /console\.error\(/, `${r} doit journaliser l'erreur côté serveur`);
+    assert.match(src, /console\.error\(|logSafeError\(/, `${r} doit journaliser l'erreur côté serveur`);
   }
 });
 
@@ -878,6 +878,77 @@ test("LOT6A EstablishmentsPage : gère isError, bouton Réessayer et état vide 
   assert.match(est, /provinces\.refetch\(\)/, "bouton Réessayer relié à refetch()");
   assert.match(est, /Aucune province enregistrée/, "état vide distingué de la panne API");
 });
+
+test("ANO-PF-04 : core/status utilise un singleton mis en cache sans fuite interne", () => {
+  const status = read("src/app/api/core/status/route.ts");
+  assert.match(status, /let kernelPromise:\s*Promise<Kernel> \| null = null;/, "promesse singleton déclarée");
+  assert.match(status, /getBootedKernel\(\)/, "GET réutilise getBootedKernel()");
+  assert.match(status, /kernelPromise = null;/, "réinitialisation en cas d'échec transitoire de boot");
+  assert.match(status, /"Cache-Control":\s*"no-store"/, "Cache-Control no-store conservé");
+});
+
+test("ANO-PF-05 : csrfOk durci sur Origin null/invalide, Sec-Fetch-Site et Referer", () => {
+  const auth = read("src/lib/server/auth.ts");
+  const start = auth.indexOf("export function csrfOk(");
+  assert.ok(start !== -1, "csrfOk exporté");
+  const body = auth.slice(start, start + 1500);
+  assert.match(body, /trimmed === "null"\) return false/, "Origin: null refusé");
+  assert.match(body, /catch\s*\{\s*return false;/, "URL Origin/Referer invalide refusée");
+  assert.match(body, /secFetchSite === "cross-site"\) return false/, "Sec-Fetch-Site: cross-site refusé");
+  assert.match(body, /const referer = req\.headers\.get\("referer"\)/, "Referer vérifié quand Origin absent");
+  assert.match(body, /secFetchSite === "same-site"\) return false/, "Sec-Fetch-Site: same-site sans Origin/Referer refusé");
+});
+
+test("ANO-PF-06 : DashboardAtlas distingue chargement, erreur et données vides", () => {
+  const dash = read("src/spa/pages/DashboardAtlas.tsx");
+  assert.match(dash, /hasDataError/, "détection globale d'erreur sur les sources du tableau de bord");
+  assert.match(dash, /loading=\{attendance\.isLoading\} error=\{attendance\.isError\}/, "KPI présence différencie chargement/erreur");
+  assert.match(dash, /loading=\{grades\.isLoading\} error=\{grades\.isError\}/, "KPI notes différencie chargement/erreur");
+  assert.match(dash, /payments\.isLoading/, "carte recettes différencie chargement");
+  assert.match(dash, /payments\.isError/, "carte recettes différencie erreur");
+  assert.match(dash, /students\.isError/, "liste meilleurs élèves différencie erreur");
+  assert.match(dash, /role="alert"/, "bandeau d'alerte accessible si une source échoue");
+});
+
+test("ANO-PF-07 : /api/ai/catalog strictement réservé au SUPER_ADMIN", () => {
+  const route = read("src/app/api/ai/catalog/route.ts");
+  assert.match(route, /if \(guard\.ctx\.role !== "SUPER_ADMIN"\)/, "route catalogue limitée à SUPER_ADMIN");
+  assert.doesNotMatch(route, /\["ADMIN",\s*"SUPER_ADMIN"\]\.includes/, "ADMIN retiré du catalogue global");
+  const settings = read("src/spa/pages/SettingsPage.tsx");
+  assert.match(settings, /session\?\.role === "SUPER_ADMIN" && <AiProviderCatalogCard \/>/, "carte catalogue masquée hors SUPER_ADMIN");
+  const card = read("src/spa/components/AiProviderCatalogCard.tsx");
+  assert.match(card, /session\?\.role === "SUPER_ADMIN" && can\("audit\.read"\)/, "composant catalogue doublement gardé");
+});
+
+test("ANO-PF-08 : routes IA utilisent logSafeError (aucun message/secret brut dans les logs)", () => {
+  const safeLog = read("src/lib/server/security/safe-log.ts");
+  assert.match(safeLog, /export function logSafeError/, "helper logSafeError présent");
+  assert.doesNotMatch(safeLog, /error\.message|error\.stack/, "aucun message ni stack brut journalisé");
+  for (const file of [
+    "src/app/api/ai/catalog/route.ts",
+    "src/app/api/ai/audit/route.ts",
+    "src/app/api/ai/health/route.ts",
+    "src/app/api/ai/route.ts",
+    "src/app/api/ai/usage/route.ts",
+    "src/app/api/ocr/route.ts",
+    "src/app/api/transcribe/route.ts",
+    "src/app/api/tools/[tool]/route.ts",
+  ]) {
+    const src = read(file);
+    assert.match(src, /logSafeError\(/, `${file} : utilise logSafeError`);
+    assert.doesNotMatch(src, /console\.error\(/, `${file} : plus de console.error brut`);
+  }
+});
+
+test("ANO-PF-02/03 : script check-migrations.mjs présent et strictement lecture seule", () => {
+  const script = read("scripts/check-migrations.mjs");
+  assert.match(script, /MISSING_DRIZZLE_JOURNAL/, "détecte l'absence de _journal.json");
+  assert.match(script, /SCHEMA_SQL_CONSTRAINT_DRIFT/, "détecte la dérive des contraintes schema.ts vs SQL");
+  const dbSection = script.slice(script.indexOf("async function runDbReadOnlyChecks()"));
+  assert.ok(dbSection.length > 0, "section runDbReadOnlyChecks présente");
+  assert.doesNotMatch(dbSection, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE)\s+/i, "aucune écriture SQL dans runDbReadOnlyChecks");
+});
+
 
 
 
