@@ -3,11 +3,15 @@ import 'package:go_router/go_router.dart';
 import '../core/auth/auth_controller.dart';
 import '../core/network/providers.dart';
 import '../features/academic_years/academic_years_page.dart';
+import '../features/attendance/attendance_page.dart';
 import '../features/auth/login_page.dart';
 import '../features/classes/classes_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/establishments/establishments_page.dart';
+import '../features/grades/grades_page.dart';
 import '../features/parents/parents_page.dart';
+import '../features/payments/payments_page.dart';
+import '../features/report_cards/report_cards_page.dart';
 import '../features/students/students_page.dart';
 import '../features/subjects/subjects_page.dart';
 import '../features/teachers/teachers_page.dart';
@@ -49,6 +53,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/classes', builder: (_, __) => const ClassesPage()),
           GoRoute(path: '/subjects', builder: (_, __) => const SubjectsPage()),
           GoRoute(path: '/timetable', builder: (_, __) => const TimetablePage()),
+          GoRoute(path: '/grades', builder: (_, __) => const GradesPage()),
+          GoRoute(path: '/report-cards', builder: (_, __) => const ReportCardsPage()),
+          GoRoute(path: '/attendance', builder: (_, __) => const AttendancePage()),
+          GoRoute(path: '/payments', builder: (_, __) => const PaymentsPage()),
           for (final entry in kAllNavEntries.where((e) => !const {
                 '/dashboard',
                 '/establishments',
@@ -59,6 +67,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 '/classes',
                 '/subjects',
                 '/timetable',
+                '/grades',
+                '/report-cards',
+                '/attendance',
+                '/payments',
               }.contains(e.route)))
             GoRoute(
               path: entry.route,
