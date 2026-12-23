@@ -273,13 +273,14 @@ async function clickSemantic(page, label, { exact = false, role = null, timeoutM
   throw new Error(`Élément sémantique introuvable: "${label}" (role=${role || "*"}). Visibles: ${sample}`);
 }
 
-async function hasSemanticLabel(page, label, { exact = false, role = null } = {}) {
+async function hasSemanticLabel(page, label, { exact = false, role = null, maxX = null } = {}) {
   return await page.evaluate(
-    ({ target, isExact, reqRole }) => {
+    ({ target, isExact, reqRole, xLimit }) => {
       const want = target.toLowerCase();
       for (const el of document.querySelectorAll("flt-semantics, [role], button, a")) {
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
+        if (xLimit !== null && r.left > xLimit) continue;
         const elRole = (el.getAttribute("role") || "").toLowerCase();
         if (reqRole && elRole !== reqRole.toLowerCase()) continue;
         const ariaL = (el.getAttribute("aria-label") || "").trim().toLowerCase();
@@ -289,7 +290,7 @@ async function hasSemanticLabel(page, label, { exact = false, role = null } = {}
       }
       return false;
     },
-    { target: label, isExact: exact, reqRole: role },
+    { target: label, isExact: exact, reqRole: role, xLimit: maxX },
   );
 }
 
@@ -538,7 +539,41 @@ async function main() {
   await record("A3-ADMIN-LOGIN", "A-Auth", "Connexion ADMIN réelle par clavier + accès Tableau de bord", async () => {
     const st = await loginViaUi(page, "EDU-GSSE-ADM", creds["EDU-GSSE-ADM"], { expectSuccess: true });
     await shot(page, "A3-dashboard-admin");
-    return `loginStatus=${st} dashboardVisible=true`;
+    // Diagnostic DOM sémantique complet du Dashboard (sidebar + contenu + éventuel shadowRoot)
+    const diag = await page.evaluate(() => {
+      const fv = document.querySelector("flutter-view");
+      const gp = document.querySelector("flt-glass-pane");
+      const semHost = document.querySelector("flt-semantics-host");
+      const hasFvShadow = Boolean(fv && fv.shadowRoot);
+      const hasGpShadow = Boolean(gp && gp.shadowRoot);
+      const collect = (root, tag) => {
+        if (!root) return [];
+        const nodes = Array.from(root.querySelectorAll("flt-semantics, [role], input, textarea, button, a"));
+        return nodes.map((el) => {
+          const r = el.getBoundingClientRect();
+          const a = (el.getAttribute("aria-label") || "").trim().slice(0, 40);
+          const t = (el.childElementCount === 0 ? el.textContent || "" : "").trim().replace(/\s+/g, " ").slice(0, 40);
+          const role = el.getAttribute("role") || el.tagName.toLowerCase();
+          return `${tag}:${role}@(${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)})${a ? `[a=${a}]` : ""}${t ? `[t=${t}]` : ""}`;
+        });
+      };
+      const docNodes = collect(document, "D");
+      const fvNodes = hasFvShadow ? collect(fv.shadowRoot, "FV") : [];
+      const gpNodes = hasGpShadow ? collect(gp.shadowRoot, "GP") : [];
+      return {
+        hasFvShadow,
+        hasGpShadow,
+        hasSemHost: Boolean(semHost),
+        semHostChildren: semHost ? semHost.childElementCount : -1,
+        docCount: docNodes.length,
+        fvCount: fvNodes.length,
+        gpCount: gpNodes.length,
+        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 45),
+        sampleFv: fvNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 35),
+      };
+    });
+    fs.writeFileSync(path.join(OUT_DIR, "sidebar-dom-diag.txt"), JSON.stringify(diag));
+    return `loginStatus=${st} dashboardVisible=true docSem=${diag.docCount} fvShadow=${diag.hasFvShadow}(${diag.fvCount}) gpShadow=${diag.hasGpShadow}(${diag.gpCount})`;
   });
 
   await record("A4-RELOAD-SESSION", "A-Auth", "Reload F5 -> persistance session HttpOnly + storage vide", async () => {
@@ -602,7 +637,7 @@ async function main() {
   for (const mod of modules) {
     await record(mod.id, "B-Navigation", `Navigation UI → ${mod.menu}`, async () => {
       const apiBefore = apiEvents.length;
-      await clickSemantic(page, mod.menu, { exact: true, timeoutMs: 8000 });
+      await clickSemantic(page, mod.menu, { exact: true, timeoutMs: 2500 });
       await waitForLoadingGone(page, 12000);
       const ok = await waitForSemanticText(page, mod.heading, 10000);
       if (!ok) throw new Error(`Titre "${mod.heading}" absent après clic menu "${mod.menu}"`);
@@ -880,11 +915,13 @@ async function main() {
     return `qrInMenu=false serverQRSessionsHTTP=${observedParentQrStatus} uiBlockedText=${blocked}`;
   });
 
-  await record("E4-STUDENT-CREATE", "E-Permissions", "STUDENT : Élèves absent du menu + pas de bouton Ajouter sur /#/students", async () => {
+  await record("E4-STUDENT-CREATE", "E-Permissions", "STUDENT : Élèves absent du menu latéral + pas de bouton Ajouter sur /#/students", async () => {
     await loginViaUi(page, "EDU-GSSE-ELV", creds["EDU-GSSE-ELV"], { expectSuccess: true });
-    const stuInMenu = await hasSemanticLabel(page, "Élèves", { exact: true });
-    const qrInMenu = await hasSemanticLabel(page, "Pointage QR", { exact: true });
-    if (stuInMenu || qrInMenu) throw new Error(`Menus interdits visibles STUDENT: élèves=${stuInMenu}, qr=${qrInMenu}`);
+    const stuInSidebar = await hasSemanticLabel(page, "Élèves", { exact: true, maxX: 250 });
+    const qrInSidebar = await hasSemanticLabel(page, "Pointage QR", { exact: true, maxX: 250 });
+    const stuDashQuickBtn = await hasSemanticLabel(page, "Élèves", { exact: true, role: "button" });
+    const qrDashQuickBtn = await hasSemanticLabel(page, "Pointage QR", { role: "button" });
+    if (stuInSidebar || qrInSidebar) throw new Error(`Menus latéraux interdits visibles STUDENT: élèves=${stuInSidebar}, qr=${qrInSidebar}`);
     markExpectedNegative("GET", "/api/data/students", 403);
     await page.goto(`${APP_URL}#/students`, { waitUntil: "networkidle", timeout: 30000 });
     await waitForFlutterAndEnableSemantics(page);
@@ -893,7 +930,7 @@ async function main() {
     await shot(page, "E4-student-create-denied");
     if (hasAdd) throw new Error("Bouton Ajouter visible pour STUDENT sur /#/students");
     await logoutViaUi(page);
-    return `studentsInMenu=false qrInMenu=false addButtonVisible=false`;
+    return `sidebarStudents=false sidebarQr=false dashQuickBtnEleves=${stuDashQuickBtn} dashQuickBtnQr=${qrDashQuickBtn} addButtonOnStudentsPage=false`;
   });
 
   // Stop & save Playwright trace

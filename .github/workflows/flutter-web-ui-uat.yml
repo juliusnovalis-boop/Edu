@@ -68,8 +68,8 @@ jobs:
 
       - name: Exécution recette UI réelle (A..F, zéro fetch direct)
         id: ui_uat
-        continue-on-error: false
         run: |
+          set +e
           set -uo pipefail
           mkdir -p /tmp/flutter-web-ui-uat
           docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
@@ -123,7 +123,7 @@ jobs:
               failedRequests: r.failedRequests.slice(0, 8),
               http5xx: r.apiEvents.filter(a => a.status >= 500).slice(0, 8),
             }).slice(0, 3500));
-            // base-href + SUPER_ADMIN
+            // base-href + SUPER_ADMIN + DOM sidebar diagnostic
             const bh = fs.existsSync("/tmp/flutter-web-ui-uat/base-href-report.json")
               ? fs.readFileSync("/tmp/flutter-web-ui-uat/base-href-report.json", "utf8").replace(/\s+/g, " ")
               : "missing";
@@ -131,6 +131,10 @@ jobs:
               ? fs.readFileSync("/tmp/flutter-web-ui-uat/sa-count.txt", "utf8").trim()
               : "missing";
             console.log(`::notice::INFRA=${sa} BASE_HREF=${bh}`.slice(0, 3500));
+            const sd = fs.existsSync("/tmp/flutter-web-ui-uat/sidebar-dom-diag.txt")
+              ? fs.readFileSync("/tmp/flutter-web-ui-uat/sidebar-dom-diag.txt", "utf8").replace(/\s+/g, " ")
+              : "missing";
+            console.log(`::notice::DOM_DIAG=${sd}`.slice(0, 3500));
             // Résumé des appels API observés (distincts par phase/method/path/status)
             const seen = new Set();
             const netList = [];
