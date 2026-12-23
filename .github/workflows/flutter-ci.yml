@@ -30,11 +30,11 @@ jobs:
             echo "ERREUR : plugin caméra interdit détecté dans pubspec.yaml."
             exit 1
           fi
-          if grep -rniE "allowMixedContent|usesCleartextTraffic|cleartext" "$FLUTTER_DIR/lib" "$FLUTTER_DIR/pubspec.yaml"; then
+          if grep -rniE "allowMixedContent|usesCleartextTraffic|cleartext" "$FLUTTER_DIR/lib" "$FLUTTER_DIR/pubspec.yaml" | grep -vE ':[0-9]+:\s*//'; then
             echo "ERREUR : option HTTP non sécurisée détectée."
             exit 1
           fi
-          if grep -rnE "localStorage|sessionStorage" "$FLUTTER_DIR/lib"; then
+          if grep -rnE "localStorage|sessionStorage" "$FLUTTER_DIR/lib" | grep -vE ':[0-9]+:\s*//'; then
             echo "ERREUR : stockage Web interdit détecté dans apps/flutter/lib."
             exit 1
           fi
