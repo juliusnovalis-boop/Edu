@@ -158,7 +158,19 @@ jobs:
         shell: pwsh
         run: |
           flutter pub get
-          flutter build windows --release
+          $out = flutter build windows --release 2>&1
+          $rc = $LASTEXITCODE
+          $out | Write-Host
+          if ($rc -ne 0) {
+            $errLines = $out | Select-String -Pattern "error|ERROR|FAILED|fatal|Cannot" | Select-Object -Last 20
+            foreach ($l in $errLines) {
+              Write-Host "::error::$($l.Line)"
+            }
+            if (-not $errLines) {
+              $out | Select-Object -Last 20 | ForEach-Object { Write-Host "::error::$_" }
+            }
+            exit $rc
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: edugabon-windows-x64
@@ -183,8 +195,16 @@ jobs:
       - name: Build iOS (non signé)
         working-directory: ${{ env.FLUTTER_DIR }}
         run: |
+          set +e
           flutter pub get
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -iE "error|failed|fatal" /tmp/ios.out | tail -n 20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
       - uses: actions/upload-artifact@v4
         with:
           name: edugabon-ios-unsigned
