@@ -993,4 +993,19 @@ test("Migrations 0000 et 0002 : isolation stricte par schéma et absence de dép
   assert.doesNotMatch(m2, /^\s*CREATE TABLE IF NOT EXISTS "demo"\./m, "aucune création non gardée dans le schéma demo");
 });
 
+test("Migrations 0004 et 0009 : isolation stricte du schéma courant et réparation Knowledge idempotente", () => {
+  const m4 = read("drizzle/0004_multi_etablissements.sql");
+  assert.doesNotMatch(m4, /ON "public"\./, "0004 ne cible plus \"public\". en dur");
+  assert.doesNotMatch(m4, /DROP INDEX IF EXISTS "public"\./, "0004 ne supprime plus d'index dans \"public\". en dur");
+  assert.match(m4, /format\('DROP INDEX IF EXISTS %I\.%I', current_schema\(\), 'teacher_class_assignments_unique'\)/, "DROP INDEX scopé à current_schema()");
+  const m9 = read("drizzle/0009_repair_knowledge_tables.sql");
+  assert.match(m9, /ERRCODE = '3F000'/, "0009 échoue explicitement si current_schema() est NULL");
+  assert.match(m9, /ERRCODE = '42P01'/, "0009 échoue explicitement si app_users/establishments manquent");
+  assert.doesNotMatch(m9, /"demo"\.|"public"\./, "0009 ne dépend ni de demo ni de public");
+  const checker = read("scripts/check-migrations.mjs");
+  assert.match(checker, /indisvalid/, "check-migrations.mjs vérifie indisvalid");
+  assert.match(checker, /indisready/, "check-migrations.mjs vérifie indisready");
+  assert.match(checker, /convalidated/, "check-migrations.mjs vérifie convalidated");
+});
+
 

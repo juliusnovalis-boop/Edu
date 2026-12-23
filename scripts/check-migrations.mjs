@@ -295,6 +295,7 @@ async function runDbReadOnlyChecks() {
          sn.nspname AS src_schema,
          sc.relname AS src_table,
          con.contype AS contype,
+         con.convalidated AS convalidated,
          ARRAY(
            SELECT a.attname::text FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
            JOIN pg_attribute a ON a.attrelid = sc.oid AND a.attnum = k.attnum
@@ -325,18 +326,25 @@ async function runDbReadOnlyChecks() {
       }
       const sameTable = row.src_schema === targetSchema && row.src_table === spec.table;
       const sameType = row.contype === spec.type;
+      const isValidated = row.convalidated === true;
       const sameCols = JSON.stringify(row.src_cols) === JSON.stringify(spec.cols);
       const sameRef =
         spec.type !== "f" ||
         (row.ref_schema === spec.refSchema &&
           row.ref_table === spec.refTable &&
           JSON.stringify(row.ref_cols) === JSON.stringify(spec.refCols));
-      const ok = sameTable && sameType && sameCols && sameRef;
+      const ok = sameTable && sameType && isValidated && sameCols && sameRef;
+      const reasons = [];
+      if (!sameTable) reasons.push(`table=${row.src_schema}.${row.src_table}`);
+      if (!sameType) reasons.push(`type=${row.contype}`);
+      if (!isValidated) reasons.push("convalidated=false");
+      if (!sameCols) reasons.push(`cols=${row.src_cols.join(",")}`);
+      if (!sameRef) reasons.push(`ref=${row.ref_schema}.${row.ref_table}(${row.ref_cols.join(",")})`);
       const detail =
         spec.type === "f"
           ? `${row.src_schema}.${row.src_table}(${row.src_cols.join(",")}) -> ${row.ref_schema}.${row.ref_table}(${row.ref_cols.join(",")})`
           : `${row.src_schema}.${row.src_table}(${row.src_cols.join(",")}) type=${row.contype}`;
-      console.log(`  ${ok ? "OK" : "MISMATCH"} — contrainte ${spec.name} [${detail}]`);
+      console.log(`  ${ok ? "OK" : "MISMATCH"} — contrainte ${spec.name} [${detail}]${reasons.length ? ` (${reasons.join("; ")})` : ""}`);
       if (!ok) process.exitCode = 1;
     }
 
@@ -366,50 +374,58 @@ async function runDbReadOnlyChecks() {
         table: "teacher_establishment_assignments",
         cols: ["teacher_id", "establishment_id"],
         nullsNotDistinct: false,
-        predTerms: [],
+        expectedPredNorm: "",
       },
       {
         name: "teacher_class_assignments_unique",
         table: "teacher_class_assignments",
         cols: ["teacher_id", "class_id", "subject_id"],
         nullsNotDistinct: true,
-        predTerms: [],
+        expectedPredNorm: "",
       },
       {
         name: "receipts_unique",
         table: "communication_receipts",
         cols: ["message_id", "user_id"],
         nullsNotDistinct: false,
-        predTerms: [],
+        expectedPredNorm: "",
       },
       {
         name: "qr_codes_token_uniq",
         table: "qr_codes",
         cols: ["token"],
         nullsNotDistinct: false,
-        predTerms: ["token IS NOT NULL"],
+        expectedPredNorm: "TOKEN IS NOT NULL",
       },
       {
         name: "attendance_sessions_qr_token_uniq",
         table: "attendance_sessions",
         cols: ["qr_token"],
         nullsNotDistinct: false,
-        predTerms: ["qr_token IS NOT NULL"],
+        expectedPredNorm: "QR_TOKEN IS NOT NULL",
       },
       {
         name: "attendance_qr_records_session_student_uniq",
         table: "attendance_qr_records",
         cols: ["session_id", "student_id"],
         nullsNotDistinct: false,
-        predTerms: ["session_id IS NOT NULL", "student_id IS NOT NULL"],
+        expectedPredNorm: "SESSION_ID IS NOT NULL AND STUDENT_ID IS NOT NULL",
       },
     ];
+    const normalizePred = (p) =>
+      String(p ?? "")
+        .replace(/[()"]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
     const idxRes = await client.query(
       `SELECT
          ic.relname AS name,
          tn.nspname AS schema_name,
          tc.relname AS table_name,
          ix.indisunique AS is_unique,
+         ix.indisvalid AS is_valid,
+         ix.indisready AS is_ready,
          ix.indnullsnotdistinct AS nulls_not_distinct,
          ARRAY(
            SELECT a.attname::text FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
@@ -420,10 +436,11 @@ async function runDbReadOnlyChecks() {
          pi.indexdef AS indexdef
        FROM pg_index ix
        JOIN pg_class ic ON ic.oid = ix.indexrelid
+       JOIN pg_namespace in_ns ON in_ns.oid = ic.relnamespace
        JOIN pg_class tc ON tc.oid = ix.indrelid
        JOIN pg_namespace tn ON tn.oid = tc.relnamespace
        LEFT JOIN pg_indexes pi ON pi.schemaname = tn.nspname AND pi.tablename = tc.relname AND pi.indexname = ic.relname
-       WHERE tn.nspname = $1 AND ic.relname = ANY($2::text[])`,
+       WHERE tn.nspname = $1 AND in_ns.nspname = $1 AND ic.relname = ANY($2::text[])`,
       [targetSchema, requiredUniqueIndexes.map((i) => i.name)],
     );
     const idxMap = new Map(idxRes.rows.map((r) => [r.name, r]));
@@ -436,14 +453,24 @@ async function runDbReadOnlyChecks() {
       }
       const sameTable = row.schema_name === targetSchema && row.table_name === spec.table;
       const isUnique = row.is_unique === true;
+      const isValid = row.is_valid === true;
+      const isReady = row.is_ready === true;
       const sameCols = JSON.stringify(row.cols) === JSON.stringify(spec.cols);
-      const sameNulls = spec.nullsNotDistinct ? row.nulls_not_distinct === true : true;
-      const predStr = String(row.pred ?? "").replace(/[()"]/g, "");
-      const samePred = spec.predTerms.every((t) => predStr.toUpperCase().includes(t.toUpperCase()));
-      const ok = sameTable && isUnique && sameCols && sameNulls && samePred;
+      const sameNulls = (row.nulls_not_distinct === true) === spec.nullsNotDistinct;
+      const actualPredNorm = normalizePred(row.pred);
+      const samePred = actualPredNorm === spec.expectedPredNorm;
+      const ok = sameTable && isUnique && isValid && isReady && sameCols && sameNulls && samePred;
+      const reasons = [];
+      if (!sameTable) reasons.push(`table=${row.schema_name}.${row.table_name} (attendu ${targetSchema}.${spec.table})`);
+      if (!isUnique) reasons.push("indisunique=false");
+      if (!isValid) reasons.push("indisvalid=false");
+      if (!isReady) reasons.push("indisready=false");
+      if (!sameCols) reasons.push(`cols=[${row.cols.join(",")}] (attendu [${spec.cols.join(",")}])`);
+      if (!sameNulls) reasons.push(`indnullsnotdistinct=${row.nulls_not_distinct} (attendu ${spec.nullsNotDistinct})`);
+      if (!samePred) reasons.push(`pred="${actualPredNorm}" (attendu "${spec.expectedPredNorm}")`);
       const nnd = row.nulls_not_distinct ? " NULLS NOT DISTINCT" : "";
       const where = row.pred ? ` WHERE ${row.pred}` : "";
-      console.log(`  ${ok ? "OK" : "MISMATCH"} — index unique ${spec.name} [${row.schema_name}.${row.table_name}(${row.cols.join(",")})${nnd}${where}]`);
+      console.log(`  ${ok ? "OK" : "MISMATCH"} — index unique ${spec.name} [${row.schema_name}.${row.table_name}(${row.cols.join(",")})${nnd}${where}]${reasons.length ? ` (${reasons.join("; ")})` : ""}`);
       if (!ok) process.exitCode = 1;
     }
   } finally {
