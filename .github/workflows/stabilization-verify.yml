@@ -100,26 +100,22 @@ jobs:
       - name: Suite E2E 4 rôles (2 exécutions + contrôle DB app_settings ai_* et SUPER_ADMIN)
         run: |
           set -euo pipefail
-          SETTINGS_ALL_BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
-            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT key FROM app_settings ORDER BY key;" | paste -sd, -)"
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
+          echo "=== E2E Run #1 (initialise les défauts paresseux ensure-defaults.ts) ==="
+          API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
           SETTINGS_BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
             psql -U edugabon_demo -d edugabon_demo -Atc "SELECT key || '=' || coalesce(value,'') FROM app_settings WHERE key IN ('ai_provider','ai_model','ai_length') ORDER BY key;" | paste -sd';' -)"
-          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
-          echo "=== E2E Run #1 ==="
-          API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
-          echo "=== E2E Run #2 (idempotence / absence de doublon T09 & T19) ==="
+          echo "=== E2E Run #2 (idempotence T09/T19 + preuve DB T27 sans modification) ==="
           API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
           rm -f /tmp/ci-demo-creds.json
-          SETTINGS_ALL_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
-            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT key FROM app_settings ORDER BY key;" | paste -sd, -)"
           SETTINGS_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
             psql -U edugabon_demo -d edugabon_demo -Atc "SELECT key || '=' || coalesce(value,'') FROM app_settings WHERE key IN ('ai_provider','ai_model','ai_length') ORDER BY key;" | paste -sd';' -)"
           echo "::notice::T27_AI_SETTINGS_BEFORE=[${SETTINGS_BEFORE}]"
           echo "::notice::T27_AI_SETTINGS_AFTER=[${SETTINGS_AFTER}]"
-          echo "::notice::T27_ALL_KEYS_BEFORE=[${SETTINGS_ALL_BEFORE}]"
-          echo "::notice::T27_ALL_KEYS_AFTER=[${SETTINGS_ALL_AFTER}]"
           echo "::notice::T27_DB_UNCHANGED=$(test "$SETTINGS_BEFORE" = "$SETTINGS_AFTER" && echo true || echo false)"
           test "$SETTINGS_BEFORE" = "$SETTINGS_AFTER"
+          ! echo "$SETTINGS_AFTER" | grep -q "ai_provider=ollama"
+          ! echo "$SETTINGS_AFTER" | grep -q "ai_length=standard"
           SA_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
             psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
           echo "::notice::SUPER_ADMIN_COUNT_AFTER_E2E=$SA_AFTER"
