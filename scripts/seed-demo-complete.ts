@@ -3,19 +3,25 @@
  * `est-demo-lbv` (« Groupe Scolaire Saint-Exupéry — Libreville (Démo) »).
  *
  * GARDE-FOUS ABSOLUS :
- *  - Exécute UNIQUEMENT sur la base cible `edugabon_test` (refuse toute autre base).
+ *  - Refuse immédiatement si APP_ENV=production, NODE_ENV=production ou schéma `prod`.
+ *  - Exécute UNIQUEMENT sur une base DEMO autorisée via `DEMO_SEED_ALLOWED_DB`
+ *    (défaut : `edugabon_demo,edugabon_test`).
  *  - ZÉRO UPDATE, ZÉRO DELETE : uniquement `INSERT ... ON CONFLICT DO NOTHING`.
+ *  - NE CRÉE JAMAIS de compte `SUPER_ADMIN`.
  *  - NE TOUCHE JAMAIS aux établissements existants (`test-est-1`, `est-p3a-a`, `est-p3a-b`)
- *    ni aux comptes existants (`P3A-SA`, `EDU-CAMTEST`, etc.).
+ *    ni aux comptes existants.
  *  - Tous les nouveaux comptes ont `status = 'DEMO'` (utilisables uniquement sous APP_ENV=demo)
- *    et des mots de passe CSPRNG conservés localement dans `/tmp/pg16-isolated/.demo-seed-pw.json`.
+ *    et des mots de passe fournis par variables d'environnement locales (`DEMO_*_PASSWORD`)
+ *    ou générés par CSPRNG et enregistrés dans `DEMO_SEED_PW_OUTPUT`
+ *    (défaut : `.local/demo-credentials.json`, ignoré par Git, mode 0600).
  *  - 100 % idempotent : une 2e exécution crée 0 doublon et conserve les mots de passe existants.
  *
  * Usage :
- *   DATABASE_URL="postgres://pgtestadmin:<pw>@127.0.0.1:5433/edugabon_test" npx tsx scripts/seed-demo-complete.ts
+ *   APP_ENV=demo DATABASE_URL="postgres://USER:PASSWORD@127.0.0.1:5432/edugabon_demo" npx tsx scripts/seed-demo-complete.ts
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import pg from "pg";
 import { hashPassword } from "../src/lib/server/security/password";
 
@@ -24,7 +30,14 @@ const { Client } = pg;
 const SCHOOL_ID = "est-demo-lbv";
 const ACTIVE_YEAR = "2026-2027";
 const PREV_YEAR = "2025-2026";
-const PW_FILE = "/tmp/pg16-isolated/.demo-seed-pw.json";
+const DEFAULT_PW_FILE = path.resolve(process.cwd(), ".local", "demo-credentials.json");
+const PW_FILE = process.env.DEMO_SEED_PW_OUTPUT
+  ? path.resolve(process.env.DEMO_SEED_PW_OUTPUT)
+  : DEFAULT_PW_FILE;
+const ALLOWED_DBS = (process.env.DEMO_SEED_ALLOWED_DB ?? "edugabon_demo,edugabon_test")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const NOW = "2026-12-20T12:00:00.000Z";
 
 function genPassword(prefix: string): string {
@@ -34,6 +47,22 @@ function genPassword(prefix: string): string {
 
 function genOpaqueToken(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(24).toString("base64url")}`;
+}
+
+function envPasswordForLogin(loginId: string): string | undefined {
+  if (loginId === "EDU-GSSE-ADM" && process.env.DEMO_ADMIN_PASSWORD) {
+    return process.env.DEMO_ADMIN_PASSWORD;
+  }
+  if ((loginId === "EDU-GSSE-PROF" || loginId.startsWith("EDU-GSSE-P")) && process.env.DEMO_TEACHER_PASSWORD) {
+    return process.env.DEMO_TEACHER_PASSWORD;
+  }
+  if (loginId === "EDU-GSSE-PAR" && process.env.DEMO_PARENT_PASSWORD) {
+    return process.env.DEMO_PARENT_PASSWORD;
+  }
+  if (loginId === "EDU-GSSE-ELV" && process.env.DEMO_STUDENT_PASSWORD) {
+    return process.env.DEMO_STUDENT_PASSWORD;
+  }
+  return undefined;
 }
 
 function loadOrCreatePasswords(loginIds: string[]): Record<string, string> {
@@ -46,10 +75,14 @@ function loadOrCreatePasswords(loginIds: string[]): Record<string, string> {
     }
   }
   for (const id of loginIds) {
-    if (!store[id]) {
+    const fromEnv = envPasswordForLogin(id);
+    if (fromEnv) {
+      store[id] = fromEnv;
+    } else if (!store[id]) {
       store[id] = genPassword("Demo");
     }
   }
+  fs.mkdirSync(path.dirname(PW_FILE), { recursive: true, mode: 0o700 });
   fs.writeFileSync(PW_FILE, JSON.stringify(store, null, 2), { mode: 0o600 });
   return store;
 }
@@ -63,6 +96,13 @@ function appreciationFor(note: number): string {
 }
 
 async function main() {
+  if (process.env.APP_ENV === "production" || process.env.NODE_ENV === "production") {
+    throw new Error("REFUS SÉCURITÉ : seed DEMO interdit lorsque APP_ENV ou NODE_ENV vaut 'production'.");
+  }
+  if (process.env.APP_ENV && process.env.APP_ENV !== "demo") {
+    throw new Error(`REFUS SÉCURITÉ : APP_ENV='${process.env.APP_ENV}' invalide (attendu : 'demo').`);
+  }
+
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) {
     throw new Error("DATABASE_URL manquante.");
@@ -71,11 +111,21 @@ async function main() {
   const client = new Client({ connectionString: dbUrl });
   await client.connect();
 
-  // ── 0. Garde-fou absolu : base edugabon_test uniquement ────────────────────
-  const dbCheck = await client.query<{ db: string }>("SELECT current_database() AS db");
-  if (dbCheck.rows[0]?.db !== "edugabon_test") {
+  // ── 0. Garde-fou absolu : base DEMO autorisée & schéma non-prod ───────────
+  const dbCheck = await client.query<{ db: string; schema: string }>(
+    "SELECT current_database() AS db, current_schema() AS schema",
+  );
+  const currentDb = dbCheck.rows[0]?.db ?? "";
+  const currentSchema = dbCheck.rows[0]?.schema ?? "";
+  if (currentSchema === "prod") {
     await client.end();
-    throw new Error(`REFUS SÉCURITÉ : base '${dbCheck.rows[0]?.db}' != 'edugabon_test'.`);
+    throw new Error("REFUS SÉCURITÉ : schéma 'prod' détecté — seed DEMO formellement interdit.");
+  }
+  if (!ALLOWED_DBS.includes(currentDb)) {
+    await client.end();
+    throw new Error(
+      `REFUS SÉCURITÉ : base '${currentDb}' non autorisée (DEMO_SEED_ALLOWED_DB=${ALLOWED_DBS.join(",")}).`,
+    );
   }
 
   // Snapshot AVANT des 3 établissements existants (vérifié inchangé à la fin)
@@ -824,7 +874,7 @@ async function main() {
   }
   console.table(report);
 
-  console.log("\n=== COMPTES DÉMO PRINCIPAUX (mot de passe stocké dans /tmp/pg16-isolated/.demo-seed-pw.json) ===");
+  console.log(`\n=== COMPTES DÉMO PRINCIPAUX (aucun SUPER_ADMIN créé ; mots de passe écrits localement dans ${PW_FILE}, mode 0600) ===`);
   for (const id of ["EDU-GSSE-ADM", "EDU-GSSE-PROF", "EDU-GSSE-ELV", "EDU-GSSE-PAR"]) {
     console.log(`  ${id}`);
   }

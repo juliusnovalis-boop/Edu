@@ -497,42 +497,11 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({ ok: true, item: toKnowledgeItem(rowToResource(created), "local") }, { status: 201 });
     } catch (dbError) {
-      console.warn("Table non disponible, simulation:", dbError);
-      const resource: KnowledgeResource = {
-        id,
-        title: body.title ?? "",
-        subtitle: body.subtitle,
-        authors: body.authors,
-        isbn: body.isbn,
-        publisher: body.publisher,
-        publicationYear: body.publicationYear,
-        edition: body.edition,
-        subject: body.subject,
-        level: body.level,
-        classLevel: body.classLevel,
-        language: body.language,
-        country: body.country || "Gabon",
-        educationSystem: body.educationSystem,
-        curriculum: body.curriculum,
-        description: body.description,
-        coverUrl: body.coverUrl,
-        resourceType: body.resourceType,
-        sourceType: "LOCAL_LIBRARY",
-        sourceName: body.sourceName || "Bibliothèque établissement",
-        sourceUrl: body.sourceUrl,
-        externalId: body.externalId,
-        accessMode: body.accessMode,
-        rightsStatus: body.rightsStatus || "INSTITUTION_LICENSE",
-        license: body.license,
-        fileUrl: body.fileUrl,
-        scope: effectiveScope,
-        schoolId: schoolId ?? undefined,
-        createdBy: session.user.id,
-        createdAt: now,
-        updatedAt: now,
-        status: "active",
-      };
-      return NextResponse.json({ ok: true, item: toKnowledgeItem(resource, "local") }, { status: 201 });
+      console.error("Erreur base de données POST /api/knowledge:", dbError);
+      return NextResponse.json(
+        { error: "Base de données indisponible — la ressource n'a pas été enregistrée." },
+        { status: 503 },
+      );
     }
   } catch (error) {
     console.error("Erreur POST /api/knowledge:", error);

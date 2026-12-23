@@ -22,14 +22,42 @@ export function isVercelPreview(origin: string): boolean {
 }
 
 /**
+ * Parse une liste d'origines explicites séparées par des virgules (ex. via
+ * `CORS_ALLOWED_ORIGINS`). Refuse strictement `*`, les jokers et tout schéma
+ * autre que http/https.
+ */
+export function parseAllowedOrigins(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const valid: string[] = [];
+  for (const part of raw.split(",")) {
+    const candidate = part.trim();
+    if (!candidate || candidate.includes("*")) continue;
+    try {
+      const u = new URL(candidate);
+      if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+      if (u.origin && !valid.includes(u.origin)) valid.push(u.origin);
+    } catch {
+      /* entrée invalide ignorée */
+    }
+  }
+  return valid;
+}
+
+/**
  * Une origine est-elle autorisée ? (logique pure, injectable)
  *  • `allowPreview` (vrai en dev) → autorise aussi les previews `*.vercel.app`.
- *  • En production → UNIQUEMENT l'origine exacte.
+ *  • `extraOrigins` → allowlist explicite (ex. `CORS_ALLOWED_ORIGINS`), sans `*`.
+ *  • En production → UNIQUEMENT l'origine exacte (+ allowlist explicite éventuelle).
  */
-export function isAllowedOrigin(origin: string | null, allowPreview: boolean): boolean {
+export function isAllowedOrigin(
+  origin: string | null,
+  allowPreview: boolean,
+  extraOrigins: readonly string[] = [],
+): boolean {
   if (!origin) return false;
   if (origin === PRODUCTION_ORIGIN) return true;
   if (allowPreview && isVercelPreview(origin)) return true;
+  if (extraOrigins.length > 0 && extraOrigins.includes(origin)) return true;
   return false;
 }
 

@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  * Crée un compte EXCLUSIVEMENT dans le schéma de démonstration (jamais en
  * production). L'environnement est vérifié côté serveur : si la requête n'est
  * pas en environnement démo, l'inscription est refusée. Le mot de passe est
- * choisi par l'utilisateur et stocké en SHA-256.
+ * choisi par l'utilisateur et stocké en scrypt (sel aléatoire par utilisateur).
  */
 export async function POST(req: NextRequest) {
   // Vérification serveur de l'environnement : démo obligatoire.

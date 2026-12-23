@@ -1,0 +1,37 @@
+# EduGabon — Backend Next.js (image portable pour démonstration / auto-hébergement)
+# Build multi-étapes sans dépendance Arena/E2B.
+
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+FROM node:22-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+# Note : APP_ENV=demo par défaut au build de l'image démo (aucun secret embarqué).
+ARG APP_ENV=demo
+ENV APP_ENV=${APP_ENV}
+RUN npm run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN apk add --no-cache postgresql-client bash
+
+COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/next.config.ts ./
+COPY --from=builder /app/drizzle ./drizzle
+COPY --from=builder /app/drizzle.prod.config.ts ./
+COPY --from=builder /app/src ./src
+COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/tsconfig.json ./
+
+EXPOSE 3000
+CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3000"]

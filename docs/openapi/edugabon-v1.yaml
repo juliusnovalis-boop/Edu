@@ -1,0 +1,620 @@
+openapi: 3.1.0
+info:
+  title: EduGabon API
+  version: 1.0.0-draft
+  description: |
+    Contrat OpenAPI 3.1 documentant les 44 routes existantes du backend Next.js EduGabon.
+    Source de vérité pour le client multiplateforme Flutter (`apps/flutter/`).
+    - Web : cookie `HttpOnly` (same-origin recommandé via reverse proxy Nginx).
+    - Natif (Android / iOS / Windows) : `Authorization: Bearer <token>` stocké dans `flutter_secure_storage`.
+    - Isolation multi-établissements et RBAC appliqués strictement côté serveur.
+    - Caméra QR désactivée : pointage HID USB/Bluetooth et saisie manuelle uniquement.
+servers:
+  - url: /
+    description: Même origine (production Vercel, reverse proxy Nginx ou preview)
+tags:
+  - name: system
+  - name: auth
+  - name: academic-years
+  - name: data
+  - name: students
+  - name: teachers
+  - name: qr
+  - name: documents
+  - name: communications
+  - name: knowledge
+  - name: notifications
+  - name: audit
+  - name: settings
+  - name: ai
+  - name: tools
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: edusync_demo_session
+      description: Cookie HttpOnly spécifique à l'environnement (demo ou production).
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Jeton HMAC révocable retourné par POST /api/auth/login (clients natifs uniquement).
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    SessionUser:
+      type: object
+      required: [userId, loginId, role, status, permissions, environment]
+      properties:
+        userId: { type: string }
+        loginId: { type: string }
+        name: { type: string }
+        email: { type: [string, "null"] }
+        role: { type: string, enum: [SUPER_ADMIN, ADMIN, TEACHER, PARENT, STUDENT] }
+        status: { type: string }
+        schoolId: { type: [string, "null"] }
+        isSuperAdmin: { type: boolean }
+        mustChangePassword: { type: boolean }
+        permissions: { type: array, items: { type: string } }
+        environment: { type: string, enum: [demo, production] }
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier: { type: string }
+        password: { type: string }
+    LoginResponse:
+      type: object
+      required: [ok, token, session]
+      properties:
+        ok: { type: boolean }
+        token: { type: string }
+        session: { $ref: "#/components/schemas/SessionUser" }
+    GenericRow:
+      type: object
+      additionalProperties: true
+  responses:
+    Unauthorized:
+      description: Session absente, expirée ou révoquée.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: Permission insuffisante ou violation d'isolation établissement/environnement.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    TooManyRequests:
+      description: Anti-brute-force / rate limit dépassé (consulter l'en-tête Retry-After).
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+paths:
+  /api/health:
+    get:
+      tags: [system]
+      security: []
+      summary: Vérification de disponibilité du serveur
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+  /api/core/status:
+    get:
+      tags: [system]
+      security: []
+      summary: État d'amorçage du noyau serveur (no-store)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  booted: { type: boolean }
+  /api/{notfound}:
+    get:
+      tags: [system]
+      security: []
+      summary: Catch-all 404 JSON (GET/POST/PUT/PATCH/DELETE)
+      parameters:
+        - { name: notfound, in: path, required: true, schema: { type: string } }
+      responses:
+        "404": { description: Route API introuvable }
+    post:
+      tags: [system]
+      security: []
+      summary: Catch-all 404 JSON
+      parameters:
+        - { name: notfound, in: path, required: true, schema: { type: string } }
+      responses:
+        "404": { description: Route API introuvable }
+    put:
+      tags: [system]
+      security: []
+      summary: Catch-all 404 JSON
+      parameters:
+        - { name: notfound, in: path, required: true, schema: { type: string } }
+      responses:
+        "404": { description: Route API introuvable }
+    patch:
+      tags: [system]
+      security: []
+      summary: Catch-all 404 JSON
+      parameters:
+        - { name: notfound, in: path, required: true, schema: { type: string } }
+      responses:
+        "404": { description: Route API introuvable }
+    delete:
+      tags: [system]
+      security: []
+      summary: Catch-all 404 JSON
+      parameters:
+        - { name: notfound, in: path, required: true, schema: { type: string } }
+      responses:
+        "404": { description: Route API introuvable }
+  /api/auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Connexion (cookie HttpOnly + Bearer pour clients natifs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Authentifié
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "400": { description: Champs manquants ou JSON invalide }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { description: Content-Type non JSON }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Déconnexion et révocation serveur de la session
+      responses:
+        "200": { description: Session révoquée }
+  /api/auth/me:
+    get:
+      tags: [auth]
+      summary: Récupération de la session active
+      responses:
+        "200":
+          description: Session valide
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/SessionUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/auth/register:
+    post:
+      tags: [auth]
+      security: []
+      summary: Inscription publique (APP_ENV=demo et ALLOW_PUBLIC_REGISTRATION=true uniquement)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [full_name, password]
+              properties:
+                full_name: { type: string }
+                email: { type: string }
+                password: { type: string }
+                school_id: { type: [string, "null"] }
+      responses:
+        "201": { description: Compte DEMO créé }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/password:
+    put:
+      tags: [auth]
+      summary: Modification du mot de passe de l'utilisateur connecté
+      responses:
+        "200": { description: Mot de passe mis à jour }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/auth/admin-password:
+    put:
+      tags: [auth]
+      summary: Réinitialisation administrateur du mot de passe d'un utilisateur
+      responses:
+        "200": { description: Mot de passe mis à jour }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/users:
+    get:
+      tags: [auth]
+      summary: Liste des comptes (USERS_READ, scopé établissement)
+      responses:
+        "200": { description: Liste des comptes }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [auth]
+      summary: Création d'un compte (USERS_CREATE)
+      responses:
+        "201": { description: Compte créé }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [auth]
+      summary: Mise à jour d'un compte (USERS_UPDATE)
+      responses:
+        "200": { description: Compte mis à jour }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [auth]
+      summary: Suppression d'un compte (USERS_DELETE)
+      responses:
+        "200": { description: Compte supprimé }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/academic-years:
+    get:
+      tags: [academic-years]
+      summary: Liste des années scolaires (ACADEMIC_YEAR_READ)
+      responses:
+        "200": { description: Liste des années scolaires }
+    post:
+      tags: [academic-years]
+      summary: Création d'une année scolaire (ACADEMIC_YEAR_MANAGE)
+      responses:
+        "201": { description: Année créée }
+    put:
+      tags: [academic-years]
+      summary: Mise à jour / activation d'une année scolaire (ACADEMIC_YEAR_MANAGE)
+      responses:
+        "200": { description: Année mise à jour }
+  /api/data/{table}:
+    get:
+      tags: [data]
+      summary: Lecture générique deny-by-default avec isolation school_id/establishment_id/owner
+      parameters:
+        - { name: table, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Lignes autorisées
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GenericRow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [data]
+      summary: Création générique (soumise à TABLE_POLICY et scoping serveur)
+      parameters:
+        - { name: table, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericRow" }
+      responses:
+        "201": { description: Ligne créée }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/data/{table}/{id}:
+    put:
+      tags: [data]
+      summary: Mise à jour générique d'une ligne
+      parameters:
+        - { name: table, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericRow" }
+      responses:
+        "200": { description: Ligne mise à jour }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [data]
+      summary: Suppression générique d'une ligne
+      parameters:
+        - { name: table, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Ligne supprimée }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/students/directory:
+    get:
+      tags: [students]
+      summary: Annuaire des élèves scopé par établissement
+      responses: { "200": { description: OK } }
+    post:
+      tags: [students]
+      summary: Création élève (+ compte optionnel)
+      responses: { "201": { description: Créé } }
+    patch:
+      tags: [students]
+      summary: Mise à jour partielle élève
+      responses: { "200": { description: Mis à jour } }
+    put:
+      tags: [students]
+      summary: Mise à jour complète élève
+      responses: { "200": { description: Mis à jour } }
+    delete:
+      tags: [students]
+      summary: Suppression élève
+      responses: { "200": { description: Supprimé } }
+  /api/students/bulk:
+    post:
+      tags: [students]
+      summary: Import en masse d'élèves (validation stricte côté client et serveur)
+      responses: { "200": { description: Résultat import } }
+  /api/teachers/directory:
+    put:
+      tags: [teachers]
+      summary: Mise à jour enseignant
+      responses: { "200": { description: Mis à jour } }
+    delete:
+      tags: [teachers]
+      summary: Suppression enseignant
+      responses: { "200": { description: Supprimé } }
+  /api/qr/attendance/sessions:
+    get:
+      tags: [qr]
+      summary: Liste des séances de pointage QR (ATTENDANCE_MANAGE)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [qr]
+      summary: Création séance de pointage QR
+      responses: { "201": { description: Créée } }
+    patch:
+      tags: [qr]
+      summary: Clôture / mise à jour séance
+      responses: { "200": { description: Mise à jour } }
+  /api/qr/attendance/scan:
+    post:
+      tags: [qr]
+      summary: Enregistrement d'un scan (douchette HID USB/Bluetooth ou saisie manuelle)
+      responses: { "200": { description: Pointage enregistré } }
+  /api/qr/codes:
+    get:
+      tags: [qr]
+      summary: Liste des QR codes (TOOLS_USE)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [qr]
+      summary: Génération d'un QR code
+      responses: { "201": { description: Créé } }
+    delete:
+      tags: [qr]
+      summary: Révocation / suppression d'un QR code
+      responses: { "200": { description: Supprimé } }
+  /api/verify-qr/{token}:
+    get:
+      tags: [qr]
+      summary: Vérification d'un jeton QR (200 valide, 410 expiré/révoqué)
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Jeton valide }
+        "410": { description: Jeton expiré ou déjà consommé }
+  /api/document-categories:
+    get:
+      tags: [documents]
+      summary: Liste des catégories documentaires
+      responses: { "200": { description: OK } }
+    post:
+      tags: [documents]
+      summary: Création catégorie
+      responses: { "201": { description: Créée } }
+    delete:
+      tags: [documents]
+      summary: Suppression catégorie
+      responses: { "200": { description: Supprimée } }
+  /api/document-templates:
+    get:
+      tags: [documents]
+      summary: Liste des modèles de documents
+      responses: { "200": { description: OK } }
+    post:
+      tags: [documents]
+      summary: Création modèle
+      responses: { "201": { description: Créé } }
+    put:
+      tags: [documents]
+      summary: Mise à jour / versionnement modèle
+      responses: { "200": { description: Mis à jour } }
+    delete:
+      tags: [documents]
+      summary: Suppression modèle
+      responses: { "200": { description: Supprimé } }
+  /api/documents/generate:
+    post:
+      tags: [documents]
+      summary: Génération serveur de document (incluant type BULLETIN)
+      responses: { "200": { description: Document généré } }
+  /api/communications/receipts:
+    get:
+      tags: [communications]
+      summary: Lecture des accusés de réception
+      responses: { "200": { description: OK } }
+    post:
+      tags: [communications]
+      summary: Enregistrement d'un accusé
+      responses: { "201": { description: Créé } }
+  /api/knowledge:
+    get:
+      tags: [knowledge]
+      summary: Recherche / liste bibliothèque pédagogique (KNOWLEDGE_READ)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [knowledge]
+      summary: Ajout ressource locale (KNOWLEDGE_MANAGE — retourne 503 si DB indisponible)
+      responses:
+        "201": { description: Ressource créée }
+        "503": { description: Base indisponible (aucun faux succès) }
+    put:
+      tags: [knowledge]
+      summary: Modification ressource (KNOWLEDGE_MANAGE)
+      responses: { "200": { description: Mise à jour } }
+    delete:
+      tags: [knowledge]
+      summary: Archivage ressource (KNOWLEDGE_MANAGE)
+      responses: { "200": { description: Archivée } }
+  /api/knowledge/history:
+    get:
+      tags: [knowledge]
+      summary: Historique de consultation bibliothèque
+      responses: { "200": { description: OK } }
+    post:
+      tags: [knowledge]
+      summary: Enregistrement consultation
+      responses: { "201": { description: Créé } }
+  /api/knowledge/file/{id}:
+    get:
+      tags: [knowledge]
+      summary: Téléchargement / accès fichier ressource
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: Fichier } }
+  /api/notifications:
+    get:
+      tags: [notifications]
+      summary: Liste des notifications de l'acteur (NOTIFICATIONS_READ)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [notifications]
+      summary: Création notification
+      responses: { "201": { description: Créée } }
+  /api/notifications/{id}:
+    put:
+      tags: [notifications]
+      summary: Marquer une notification lue
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: Mise à jour } }
+    delete:
+      tags: [notifications]
+      summary: Suppression notification
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: Supprimée } }
+  /api/notifications/create:
+    post:
+      tags: [notifications]
+      summary: Création ciblée de notification
+      responses: { "201": { description: Créée } }
+  /api/notifications/read-all:
+    post:
+      tags: [notifications]
+      summary: Marquer toutes les notifications comme lues
+      responses: { "200": { description: OK } }
+  /api/audit:
+    get:
+      tags: [audit]
+      summary: Journal d'audit (AUDIT_READ)
+      responses: { "200": { description: OK } }
+  /api/settings:
+    get:
+      tags: [settings]
+      summary: Lecture paramètres globaux & IA (AI_CONFIGURE — SUPER_ADMIN uniquement)
+      responses:
+        "200": { description: OK }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [settings]
+      summary: Modification paramètres globaux & IA (AI_CONFIGURE — SUPER_ADMIN uniquement)
+      responses:
+        "200": { description: Mis à jour }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/seed:
+    post:
+      tags: [system]
+      summary: Exécution seed protégé (SYSTEM_MANAGE, DEMO uniquement)
+      responses:
+        "200": { description: OK }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/ai:
+    get:
+      tags: [ai]
+      summary: Statut analyse IA de classe (AI_CLASS_ANALYSIS)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [ai]
+      summary: Exécution analyse IA de classe
+      responses: { "200": { description: OK } }
+  /api/ai/chat:
+    get:
+      tags: [ai]
+      summary: Historique conversations assistant IA (AI_ASSISTANT_USE)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [ai]
+      summary: Message à l'assistant IA
+      responses: { "200": { description: OK } }
+  /api/ai/gateway:
+    post:
+      tags: [ai]
+      summary: Passerelle IA unifiée (AI_USE)
+      responses: { "200": { description: OK } }
+  /api/ai/audit:
+    get:
+      tags: [ai]
+      summary: Journal des appels IA (AUDIT_READ)
+      responses: { "200": { description: OK } }
+  /api/ai/catalog:
+    get:
+      tags: [ai]
+      summary: Catalogue des fournisseurs IA (AUDIT_READ)
+      responses: { "200": { description: OK } }
+  /api/ai/health:
+    get:
+      tags: [ai]
+      summary: Santé des fournisseurs IA (AUDIT_READ)
+      responses: { "200": { description: OK } }
+  /api/ai/usage:
+    get:
+      tags: [ai]
+      summary: Consommation et quotas IA (AUDIT_READ)
+      responses: { "200": { description: OK } }
+  /api/ocr:
+    get:
+      tags: [ai]
+      summary: Disponibilité du service OCR (AI_USE)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [ai]
+      summary: Extraction OCR d'une feuille de notes (AI_USE)
+      responses: { "200": { description: OK } }
+  /api/transcribe:
+    get:
+      tags: [ai]
+      summary: Disponibilité du service de transcription (AI_USE)
+      responses: { "200": { description: OK } }
+    post:
+      tags: [ai]
+      summary: Transcription audio (AI_USE)
+      responses: { "200": { description: OK } }
+  /api/tools/{tool}:
+    post:
+      tags: [tools]
+      summary: Exécution d'un outil serveur (TOOLS_USE)
+      parameters:
+        - { name: tool, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: OK } }

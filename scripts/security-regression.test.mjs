@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import {
   PRODUCTION_ORIGIN,
   isAllowedOrigin,
+  parseAllowedOrigins,
   ipFromForwarded,
 } from "../src/lib/server/security/policy.ts";
 import {
@@ -99,6 +100,21 @@ test("CORS: previews Vercel autorisées en dev uniquement", () => {
   assert.equal(isAllowedOrigin("https://edu-sync-pro-abc123.vercel.app", false), false);
   // protocole http non accepté
   assert.equal(isAllowedOrigin("http://x.vercel.app", true), false);
+});
+
+test("CORS: allowlist explicite CORS_ALLOWED_ORIGINS (refuse jokers et schémas invalides)", () => {
+  const parsed = parseAllowedOrigins("https://demo.edugabon.local, *, https://*.evil.com, ftp://x.com, http://localhost:8080/sub");
+  assert.deepEqual(parsed, ["https://demo.edugabon.local", "http://localhost:8080"]);
+  assert.equal(isAllowedOrigin("https://demo.edugabon.local", false, parsed), true);
+  assert.equal(isAllowedOrigin("https://other.example.com", false, parsed), false);
+  assert.equal(isAllowedOrigin("*", false, parsed), false);
+});
+
+test("Intégrité P0: knowledge POST refuse de simuler un succès et ScannerPage garde la caméra en pause", () => {
+  const knowledge = read("src", "app", "api", "knowledge", "route.ts");
+  assert.doesNotMatch(knowledge, /Table non disponible, simulation/, "aucun faux succès simulé dans POST /api/knowledge");
+  const scanner = read("src", "spa", "pages", "ScannerPage.tsx");
+  assert.match(scanner, /const CAMERA_SCANNER_PAUSED = true;/, "caméra QR désactivée dans ScannerPage");
 });
 
 /* ===================== PENTEST — Extraction IP cliente ================= */
