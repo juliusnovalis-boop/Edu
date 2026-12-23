@@ -1,0 +1,164 @@
+name: Flutter Web Real UI UAT (Playwright + Semantics)
+
+on:
+  push:
+    branches: [arena/f9c343b9-edu]
+    paths:
+      - "scripts/uat-flutter-web-ui.mjs"
+      - "scripts/uat-base-href-check.mjs"
+      - ".github/workflows/flutter-web-ui-uat.yml"
+  workflow_dispatch:
+
+jobs:
+  flutter-web-ui-uat:
+    name: Real UI Interactions · Playwright Semantics · Trace & Console
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.4"
+          channel: stable
+          cache: true
+
+      - name: Build Flutter Web (/flutter/ et racine /)
+        working-directory: apps/flutter
+        run: |
+          set -euo pipefail
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=web /tmp/eg_web_scaffold
+          [ -d web ] || cp -r /tmp/eg_web_scaffold/web web
+          flutter pub get
+          # Build 1 : racine "/" (miroir exact de flutter-ci.yml)
+          flutter build web --release
+          cp -r build/web /tmp/flutter-web-root
+          # Build 2 : sous-chemin "/flutter/" (montage Nginx Docker DEMO)
+          flutter build web --release --base-href=/flutter/
+
+      - name: Démarrage pile Docker Compose DEMO (PG 16 + Backend + Nginx)
+        run: |
+          set -euo pipefail
+          cat > .env.demo <<EOF
+          APP_ENV=demo
+          DEMO_DB_USER=edugabon_demo
+          DEMO_DB_PASSWORD=ci-ui-$(openssl rand -hex 12)
+          DEMO_DB_NAME=edugabon_demo
+          SESSION_SECRET=ci-ui-sess-$(openssl rand -hex 24)
+          DEMO_PORT=8080
+          EOF
+          docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              echo "OK: Pile DEMO prête (tentative $i)"
+              break
+            fi
+            sleep 3
+          done
+          curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'
+          curl -sf -o /dev/null -w "FLUTTER /flutter/ %{http_code}\n" http://127.0.0.1:8080/flutter/
+
+      - name: Installation Playwright + Chromium (hors dépôt)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pw-uat
+          cd /tmp/pw-uat
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright >/dev/null
+          npx playwright install --with-deps chromium
+
+      - name: Exécution recette UI réelle (A..F, zéro fetch direct)
+        id: ui_uat
+        continue-on-error: false
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/flutter-web-ui-uat
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
+          NODE_PATH=/tmp/pw-uat/node_modules UAT_URL=http://127.0.0.1:8080 UAT_APP_PATH=/flutter/ DEMO_PW_FILE=/tmp/ci-demo-creds.json OUT_DIR=/tmp/flutter-web-ui-uat node scripts/uat-flutter-web-ui.mjs
+          UI_EXIT=$?
+          rm -f /tmp/ci-demo-creds.json
+          echo "ui_exit=$UI_EXIT" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Vérification base-href (racine / vs /flutter/)
+        run: |
+          set -euo pipefail
+          NODE_PATH=/tmp/pw-uat/node_modules ROOT_BUILD_DIR=/tmp/flutter-web-root OUT_DIR=/tmp/flutter-web-ui-uat node scripts/uat-base-href-check.mjs
+
+      - name: Vérification intégrité DB (SUPER_ADMIN = 0)
+        run: |
+          set -euo pipefail
+          SA="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+          echo "SUPER_ADMIN_COUNT=$SA" > /tmp/flutter-web-ui-uat/sa-count.txt
+          test "$SA" = "0"
+
+      - name: Publication preuves compactes (sans secret, <= 9 notices)
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const r = JSON.parse(fs.readFileSync("/tmp/flutter-web-ui-uat/report.json", "utf8"));
+            console.log("::notice::UI_SUMMARY=" + JSON.stringify(r.summary));
+            const byG = {};
+            for (const s of r.scenarios) {
+              (byG[s.group] ||= []).push(`${s.id}:${s.status}(${s.detail.slice(0,95).replace(/\n/g," ")})`);
+            }
+            // A + C + D + F
+            const acdf = [...(byG["A-Auth"]||[]), ...(byG["C-Forms-CRUD"]||[]), ...(byG["D-Messaging"]||[]), ...(byG["F-Responsive"]||[])];
+            console.log("::notice::ACDF=" + acdf.join(" | ").slice(0, 3500));
+            // B (19 modules)
+            console.log("::notice::NAV_B=" + (byG["B-Navigation"]||[]).join(" | ").slice(0, 3500));
+            // E (Permissions)
+            console.log("::notice::PERM_E=" + (byG["E-Permissions"]||[]).join(" | ").slice(0, 3500));
+            // Console errors bruts (tous)
+            const ce = fs.existsSync("/tmp/flutter-web-ui-uat/console-errors.json")
+              ? JSON.parse(fs.readFileSync("/tmp/flutter-web-ui-uat/console-errors.json", "utf8"))
+              : [];
+            const ceStr = ce.map((e,i) => `#${i+1}[${e.phase}/${e.category}]:${e.text.slice(0,110).replace(/\n/g," ")}`).join(" | ");
+            console.log(`::notice::CONSOLE_RAW(${ce.length})=${ceStr.slice(0, 3500)}`);
+            // Payload messagerie + pageErrors + failedRequests
+            console.log("::notice::DIAG=" + JSON.stringify({
+              msgPayload: r.messageCreatePayloadObserved,
+              pageErrors: r.pageErrors.slice(0, 5),
+              failedRequests: r.failedRequests.slice(0, 8),
+              http5xx: r.apiEvents.filter(a => a.status >= 500).slice(0, 8),
+            }).slice(0, 3500));
+            // base-href + SUPER_ADMIN
+            const bh = fs.existsSync("/tmp/flutter-web-ui-uat/base-href-report.json")
+              ? fs.readFileSync("/tmp/flutter-web-ui-uat/base-href-report.json", "utf8").replace(/\s+/g, " ")
+              : "missing";
+            const sa = fs.existsSync("/tmp/flutter-web-ui-uat/sa-count.txt")
+              ? fs.readFileSync("/tmp/flutter-web-ui-uat/sa-count.txt", "utf8").trim()
+              : "missing";
+            console.log(`::notice::INFRA=${sa} BASE_HREF=${bh}`.slice(0, 3500));
+            // Résumé des appels API observés (distincts par phase/method/path/status)
+            const seen = new Set();
+            const netList = [];
+            for (const a of r.apiEvents) {
+              const p = a.path.replace(/\/[0-9a-f-]{12,}$/i, "/:id");
+              const k = `${a.method} ${p}->${a.status}`;
+              if (!seen.has(k)) { seen.add(k); netList.push(k); }
+            }
+            console.log("::notice::NET_OBSERVED=" + netList.join(" ; ").slice(0, 3500));
+          '
+
+      - name: Upload preuves complètes (screenshots, trace.zip, report.json, console-errors.json, network-events.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-ui-uat-evidence
+          path: /tmp/flutter-web-ui-uat
+          retention-days: 14
+
+      - name: Nettoyage conteneurs CI
+        if: always()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml down -v || true
+          rm -f .env.demo /tmp/ci-demo-creds.json
+
+      - name: Statut final recette UI
+        if: always()
+        run: |
+          EXIT="${{ steps.ui_uat.outputs.ui_exit }}"
+          echo "ui_exit=$EXIT"
+          test "$EXIT" = "0"
