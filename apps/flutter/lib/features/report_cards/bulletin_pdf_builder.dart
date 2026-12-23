@@ -27,8 +27,9 @@ Future<Uint8List> buildBulletinPdfBytes({
   required List<BulletinLine> lines,
   required double generalAverage,
   int? rank,
+  bool compress = true,
 }) async {
-  final pdf = pw.Document(theme: theme);
+  final pdf = pw.Document(theme: theme, compress: compress);
 
   pdf.addPage(
     pw.MultiPage(

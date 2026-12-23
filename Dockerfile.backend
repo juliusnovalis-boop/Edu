@@ -1,12 +1,13 @@
 # EduGabon — Backend Next.js (image portable pour démonstration / auto-hébergement)
-# Build multi-étapes sans dépendance Arena/E2B.
+# Build multi-étapes Debian slim (glibc) — compatibilité native lightningcss / Tailwind v4 / Next 16.
+# Aucune dépendance Arena/E2B.
 
-FROM node:22-alpine AS deps
+FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:22-alpine AS builder
+FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -16,11 +17,16 @@ ARG APP_ENV=demo
 ENV APP_ENV=${APP_ENV}
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN apk add --no-cache postgresql-client bash
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    postgresql-client \
+    bash \
+    ca-certificates \
+    curl \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=deps /app/node_modules ./node_modules

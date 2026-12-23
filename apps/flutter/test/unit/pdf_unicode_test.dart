@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 void main() {
-  test('Bulletin PDF A4 Unicode avec DejaVu Sans et tous les accents français', () async {
+  test('Bulletin PDF A4 Unicode avec DejaVu Sans, accents français complets et pagination', () async {
     final regularBytes = File('assets/fonts/DejaVuSans.ttf').readAsBytesSync();
     final boldBytes = File('assets/fonts/DejaVuSans-Bold.ttf').readAsBytesSync();
     final theme = pw.ThemeData.withFont(
@@ -16,8 +16,8 @@ void main() {
     );
 
     // Couvre é, è, ê, ë, à, â, ù, û, ç, œ et majuscules accentuées É, È, Ê, Ë, À, Â, Ù, Û, Ç, Œ
-    const lines = [
-      BulletinLine(
+    final lines = <BulletinLine>[
+      const BulletinLine(
         subject: SubjectRecord(id: 'fr', name: 'Français & Littérature œuvre', coefficient: 4),
         count: 3,
         moyenne: 15.5,
@@ -25,7 +25,7 @@ void main() {
         points: 62.0,
         appreciation: 'Très bonne élève : progrès remarquables à l\'écrit, cœur et âme.',
       ),
-      BulletinLine(
+      const BulletinLine(
         subject: SubjectRecord(id: 'hg', name: 'Histoire-Géographie — Événements', coefficient: 2),
         count: 2,
         moyenne: 14.0,
@@ -35,7 +35,8 @@ void main() {
       ),
     ];
 
-    final bytes = await buildBulletinPdfBytes(
+    // Génère aussi une version non compressée pour inspecter les objets PDF (polices + ToUnicode + accents)
+    final bytesUncompressed = await buildBulletinPdfBytes(
       theme: theme,
       studentFullName: 'Célestine Ndong-Mba — Noël',
       matricule: 'GSSE-2026-001',
@@ -45,16 +46,43 @@ void main() {
       lines: lines,
       generalAverage: weightedAverage(lines),
       rank: 1,
+      compress: false,
     );
 
-    expect(bytes.length, greaterThan(5000));
-    final header = ascii.decode(bytes.sublist(0, 5));
-    expect(header, '%PDF-');
+    expect(bytesUncompressed.length, greaterThan(5000));
+    expect(ascii.decode(bytesUncompressed.sublist(0, 5)), '%PDF-');
 
-    // Vérifie l'embarquement réel d'une police TrueType / CID Unicode dans le PDF
-    // (le package Dart `pdf` peut compresser/préfixer le nom en sous-ensemble FlateDecode)
-    final pdfRaw = latin1.decode(bytes);
+    final pdfRaw = latin1.decode(bytesUncompressed);
     expect(pdfRaw.contains('/Type /Font'), isTrue);
-    expect(pdfRaw.contains('/Subtype /Type0') || pdfRaw.contains('DejaVu'), isTrue);
+    expect(pdfRaw.contains('DejaVuSans'), isTrue);
+    expect(pdfRaw.contains('/ToUnicode'), isTrue);
+
+    // Vérifie la pagination multi-pages sur un bulletin volumineux (28 matières)
+    final manyLines = List<BulletinLine>.generate(
+      28,
+      (i) => BulletinLine(
+        subject: SubjectRecord(id: 's$i', name: 'Matière académique n°${i + 1} — Évaluation', coefficient: 1),
+        count: 2,
+        moyenne: 13.0,
+        coefficient: 1,
+        points: 13.0,
+        appreciation: 'Résultat régulier et encourageant à poursuivre.',
+      ),
+    );
+    final multiBytes = await buildBulletinPdfBytes(
+      theme: theme,
+      studentFullName: 'Étienne Mba — Pagination',
+      matricule: 'GSSE-2026-099',
+      establishmentName: 'Groupe Scolaire Saint-Exupéry — Libreville (Démo)',
+      schoolYear: '2026-2027',
+      termLabel: 'Année complète',
+      lines: manyLines,
+      generalAverage: 13.0,
+      rank: 2,
+      compress: false,
+    );
+    final multiRaw = latin1.decode(multiBytes);
+    final pageCount = RegExp(r'/Type\s*/Page\b').allMatches(multiRaw).length;
+    expect(pageCount, greaterThanOrEqualTo(2));
   });
 }
