@@ -38,7 +38,15 @@ jobs:
       - name: Build & démarrage réel Docker Compose (PostgreSQL 16 + Backend + Nginx)
         run: |
           set -euo pipefail
-          docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d
+          if ! docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d 2>&1 | tee /tmp/compose-up.log; then
+            tail -n 60 /tmp/compose-up.log | while IFS= read -r line; do
+              echo "::error::COMPOSE_UP: ${line}"
+            done
+            docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=80 backend postgres gateway 2>&1 | tail -n 60 | while IFS= read -r line; do
+              echo "::error::COMPOSE_LOG: ${line}"
+            done
+            exit 1
+          fi
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
               echo "OK: Gateway + Backend + PostgreSQL 16 prêts (tentative $i)"
