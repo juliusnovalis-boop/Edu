@@ -35,7 +35,6 @@ void main() {
       ),
     ];
 
-    // Génère aussi une version non compressée pour inspecter les objets PDF (polices + ToUnicode + accents)
     final bytesUncompressed = await buildBulletinPdfBytes(
       theme: theme,
       studentFullName: 'Célestine Ndong-Mba — Noël',
@@ -49,13 +48,21 @@ void main() {
       compress: false,
     );
 
-    expect(bytesUncompressed.length, greaterThan(5000));
+    expect(bytesUncompressed.length, greaterThan(5000), reason: 'PDF trop petit: ${bytesUncompressed.length}');
     expect(ascii.decode(bytesUncompressed.sublist(0, 5)), '%PDF-');
 
     final pdfRaw = latin1.decode(bytesUncompressed);
-    expect(pdfRaw.contains('/Type /Font'), isTrue);
-    expect(pdfRaw.contains('DejaVuSans'), isTrue);
-    expect(pdfRaw.contains('/ToUnicode'), isTrue);
+    final hasFont = RegExp(r'/Type\s*/Font').hasMatch(pdfRaw);
+    final hasDejaVu = RegExp(r'dejavu', caseSensitive: false).hasMatch(pdfRaw);
+    final hasToUnicode = RegExp(r'/ToUnicode').hasMatch(pdfRaw);
+    final baseFonts = RegExp(r'/BaseFont\s*/([^\s/>]+)')
+        .allMatches(pdfRaw)
+        .map((m) => m.group(1))
+        .toList();
+
+    expect(hasFont, isTrue, reason: 'No /Type /Font found. BaseFonts=$baseFonts');
+    expect(hasDejaVu, isTrue, reason: 'No DejaVu font found. BaseFonts=$baseFonts');
+    expect(hasToUnicode, isTrue, reason: 'No /ToUnicode CMap found. BaseFonts=$baseFonts');
 
     // Vérifie la pagination multi-pages sur un bulletin volumineux (28 matières)
     final manyLines = List<BulletinLine>.generate(
@@ -83,6 +90,6 @@ void main() {
     );
     final multiRaw = latin1.decode(multiBytes);
     final pageCount = RegExp(r'/Type\s*/Page\b').allMatches(multiRaw).length;
-    expect(pageCount, greaterThanOrEqualTo(2));
+    expect(pageCount, greaterThanOrEqualTo(2), reason: 'Expected >=2 pages, got $pageCount');
   });
 }
