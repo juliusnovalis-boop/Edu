@@ -33,17 +33,23 @@ class MessagingPage extends ConsumerWidget {
               children: [
                 GenericCrudPage(
                   title: 'Messages',
-                  subtitle: 'Échanges internes scopés à votre établissement.',
+                  subtitle: 'Échanges internes unitaires sécurisés (ANO-02/ANO-04).',
                   table: 'messages',
                   icon: Icons.forum_outlined,
                   canWrite: user?.can('communication.use') ?? false,
                   fields: const [
                     CrudFieldSpec(key: 'recipient_id', label: 'ID destinataire', required: true),
+                    CrudFieldSpec(
+                      key: 'recipient_type',
+                      label: 'Type de destinataire',
+                      options: ['STUDENT', 'PARENT', 'TEACHER', 'ADMIN'],
+                    ),
                     CrudFieldSpec(key: 'subject', label: 'Objet', required: true),
-                    CrudFieldSpec(key: 'content', label: 'Message', required: true),
+                    CrudFieldSpec(key: 'body', label: 'Message', required: true),
                   ],
                   titleBuilder: (r) => (r['subject'] ?? 'Message').toString(),
-                  subtitleBuilder: (r) => (r['content'] ?? '').toString(),
+                  subtitleBuilder: (r) => (r['body'] ?? '').toString(),
+                  badgeBuilder: (r) => (r['recipient_type'] ?? '').toString(),
                 ),
                 GenericCrudPage(
                   title: 'Annonces',
@@ -53,11 +59,13 @@ class MessagingPage extends ConsumerWidget {
                   canWrite: canAnnounce,
                   fields: const [
                     CrudFieldSpec(key: 'title', label: 'Titre', required: true),
-                    CrudFieldSpec(key: 'content', label: 'Contenu', required: true),
-                    CrudFieldSpec(key: 'target_role', label: 'Public', options: ['ALL', 'TEACHER', 'PARENT', 'STUDENT']),
+                    CrudFieldSpec(key: 'body', label: 'Contenu', required: true),
+                    CrudFieldSpec(key: 'audience', label: 'Public', options: ['all', 'teachers', 'parents', 'students']),
+                    CrudFieldSpec(key: 'priority', label: 'Priorité', options: ['normale', 'importante', 'urgente']),
                   ],
                   titleBuilder: (r) => (r['title'] ?? '').toString(),
-                  subtitleBuilder: (r) => (r['content'] ?? '').toString(),
+                  subtitleBuilder: (r) => (r['body'] ?? '').toString(),
+                  badgeBuilder: (r) => (r['audience'] ?? '').toString(),
                 ),
                 GenericCrudPage(
                   title: 'Calendrier',
@@ -67,12 +75,14 @@ class MessagingPage extends ConsumerWidget {
                   canWrite: canAnnounce,
                   fields: const [
                     CrudFieldSpec(key: 'title', label: 'Titre', required: true),
-                    CrudFieldSpec(key: 'date', label: 'Date (AAAA-MM-JJ)', required: true),
-                    CrudFieldSpec(key: 'location', label: 'Lieu'),
+                    CrudFieldSpec(key: 'type', label: 'Type', options: ['reunion', 'examen', 'fete', 'vacances', 'autre']),
+                    CrudFieldSpec(key: 'start_date', label: 'Début (AAAA-MM-JJ)', required: true),
+                    CrudFieldSpec(key: 'end_date', label: 'Fin (AAAA-MM-JJ)'),
                     CrudFieldSpec(key: 'description', label: 'Description'),
                   ],
                   titleBuilder: (r) => (r['title'] ?? '').toString(),
-                  subtitleBuilder: (r) => '${r['date'] ?? '-'} · ${r['location'] ?? ''}',
+                  subtitleBuilder: (r) => '${r['start_date'] ?? '-'} → ${r['end_date'] ?? r['start_date'] ?? '-'}',
+                  badgeBuilder: (r) => (r['type'] ?? '').toString(),
                 ),
                 GenericCrudPage(
                   title: 'Devoirs',

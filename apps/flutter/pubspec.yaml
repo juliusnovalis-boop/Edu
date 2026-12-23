@@ -27,3 +27,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/paper-texture.jpg
+    - assets/fonts/DejaVuSans.ttf
+    - assets/fonts/DejaVuSans-Bold.ttf
+    - assets/fonts/LICENSE-DejaVu.txt

@@ -52,7 +52,7 @@ final dashboardMetricsProvider = FutureProvider.autoDispose<_DashboardMetrics>((
   int unread = 0;
   try {
     final nRes = await client.get<Map<String, dynamic>>('/api/notifications');
-    final raw = nRes.data?['unreadCount'];
+    final raw = nRes.data?['unread'] ?? nRes.data?['unreadCount'];
     if (raw is num) unread = raw.toInt();
   } catch (_) {
     unread = 0;

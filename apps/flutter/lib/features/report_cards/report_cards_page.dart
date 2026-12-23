@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../core/design_system/edugabon_colors.dart';
 import '../../core/network/providers.dart';
 import '../../shared/utils/formatters.dart';
 import '../../shared/widgets/status_views.dart';
+import 'bulletin_pdf_builder.dart';
 import 'grade_calculator.dart';
 
 class _ReportData {
@@ -14,24 +13,50 @@ class _ReportData {
     required this.students,
     required this.subjects,
     required this.grades,
+    required this.establishmentName,
+    required this.schoolYear,
   });
 
   final List<Map<String, dynamic>> students;
   final List<SubjectRecord> subjects;
   final List<GradeRecord> grades;
+  final String establishmentName;
+  final String schoolYear;
 }
 
 final _reportDataProvider = FutureProvider.autoDispose<_ReportData>((ref) async {
   final repo = ref.watch(genericDataRepoProvider);
+  final client = ref.watch(dioClientProvider);
   final res = await Future.wait([
     repo.list('students'),
     repo.list('subjects'),
     repo.list('grades'),
+    repo.list('establishments'),
   ]);
+
+  String schoolYear = 'Année active';
+  try {
+    final yr = await client.get<List<dynamic>>('/api/academic-years');
+    for (final row in (yr.data ?? const [])) {
+      if (row is Map && row['status'] == 'ACTIVE') {
+        schoolYear = (row['name'] ?? schoolYear).toString();
+        break;
+      }
+    }
+  } catch (_) {
+    /* fallback libellé neutre */
+  }
+
+  final estName = res[3].isNotEmpty
+      ? (res[3].first['name'] ?? 'Établissement EduGabon').toString()
+      : 'Établissement EduGabon';
+
   return _ReportData(
     students: res[0],
     subjects: res[1].map(SubjectRecord.fromJson).toList(growable: false),
     grades: res[2].map(GradeRecord.fromJson).toList(growable: false),
+    establishmentName: estName,
+    schoolYear: schoolYear,
   );
 });
 
@@ -46,90 +71,40 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
   String _term = 'T1';
   String? _selectedStudentId;
 
+  String get _termLabel {
+    switch (_term) {
+      case 'T1':
+        return 'Trimestre 1';
+      case 'T2':
+        return 'Trimestre 2';
+      case 'T3':
+        return 'Trimestre 3';
+      default:
+        return 'Année complète';
+    }
+  }
+
   Future<void> _printBulletin({
+    required _ReportData data,
     required Map<String, dynamic> student,
     required List<BulletinLine> lines,
     required double avg,
     required int? rank,
   }) async {
+    final theme = await loadEduGabonPdfTheme();
     final fullName = '${student['first_name'] ?? ''} ${student['last_name'] ?? ''}'.trim();
-    final pdf = pw.Document();
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Container(
-              padding: const pw.EdgeInsets.all(14),
-              decoration: const pw.BoxDecoration(
-                color: PdfColor.fromInt(0xFF12355B),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text(
-                    'EduGabon — Bulletin scolaire',
-                    style: pw.TextStyle(
-                      color: PdfColors.white,
-                      fontSize: 16,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.Text(
-                    'Periode : $_term',
-                    style: const pw.TextStyle(color: PdfColors.amber, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            pw.SizedBox(height: 16),
-            pw.Text('Eleve : $fullName', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-            pw.Text('Matricule : ${student['matricule'] ?? '-'}', style: const pw.TextStyle(fontSize: 11)),
-            if (rank != null) pw.Text('Rang : #$rank', style: const pw.TextStyle(fontSize: 11)),
-            pw.SizedBox(height: 14),
-            pw.TableHelper.fromTextArray(
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.white),
-              headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0E8F6E)),
-              headers: ['Matiere', 'Eval.', 'Moyenne /20', 'Coef.', 'Points'],
-              data: [
-                for (final l in lines)
-                  [
-                    l.subject.name,
-                    '${l.count}',
-                    l.moyenne.toStringAsFixed(2),
-                    l.coefficient.toStringAsFixed(1),
-                    l.points.toStringAsFixed(2),
-                  ],
-              ],
-            ),
-            pw.SizedBox(height: 16),
-            pw.Container(
-              padding: const pw.EdgeInsets.all(12),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFF12355B)),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text(
-                    'Moyenne generale : ${avg.toStringAsFixed(2)} / 20',
-                    style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
-                  ),
-                  pw.Text(
-                    'Mention : ${mentionForAverage(avg)}',
-                    style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    final bytes = await buildBulletinPdfBytes(
+      theme: theme,
+      studentFullName: fullName,
+      matricule: (student['matricule'] ?? '-').toString(),
+      establishmentName: data.establishmentName,
+      schoolYear: data.schoolYear,
+      termLabel: _termLabel,
+      lines: lines,
+      generalAverage: avg,
+      rank: rank,
     );
-
-    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    await Printing.layoutPdf(onLayout: (format) async => bytes);
   }
 
   @override
@@ -143,7 +118,7 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
         children: [
           EduPageHeader(
             title: 'Bulletins & classement PDF',
-            subtitle: 'Calculs pondérés en parité stricte avec grades.ts et export A4.',
+            subtitle: 'Calculs pondérés en parité stricte avec grades.ts et export A4 Unicode (DejaVu Sans).',
             actions: [
               DropdownButton<String>(
                 value: _term,
@@ -205,6 +180,7 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
                       onPressed: lines.isEmpty
                           ? null
                           : () => _printBulletin(
+                                data: data,
                                 student: student,
                                 lines: lines,
                                 avg: avg,
@@ -252,10 +228,11 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
                         child: DataTable(
                           columns: const [
                             DataColumn(label: Text('Matière')),
-                            DataColumn(label: Text('Nb notes'), numeric: true),
+                            DataColumn(label: Text('Éval.'), numeric: true),
                             DataColumn(label: Text('Moyenne /20'), numeric: true),
                             DataColumn(label: Text('Coef.'), numeric: true),
                             DataColumn(label: Text('Points'), numeric: true),
+                            DataColumn(label: Text('Appréciation')),
                           ],
                           rows: [
                             for (final l in lines)
@@ -265,6 +242,7 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
                                 DataCell(Text(l.moyenne.toStringAsFixed(2))),
                                 DataCell(Text(l.coefficient.toStringAsFixed(1))),
                                 DataCell(Text(l.points.toStringAsFixed(2))),
+                                DataCell(Text(l.appreciation.isEmpty ? '—' : l.appreciation)),
                               ]),
                           ],
                         ),

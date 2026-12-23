@@ -1,0 +1,111 @@
+name: Stabilization Verify (Docker + E2E)
+
+on:
+  push:
+    branches: [arena/f9c343b9-edu]
+    paths:
+      - "Dockerfile.backend"
+      - "docker-compose.demo.yml"
+      - "docker/**"
+      - "scripts/init-demo-db.sh"
+      - "scripts/reset-demo-db.sh"
+      - "scripts/seed-demo-complete.ts"
+      - "scripts/e2e-flutter-backend.mjs"
+      - ".github/workflows/stabilization-verify.yml"
+  workflow_dispatch:
+
+jobs:
+  docker-and-e2e:
+    name: Docker Compose Portable · Restart Persistence · 4-Role E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparation .env.demo jetable (aucun secret dans Git)
+        run: |
+          set -euo pipefail
+          mkdir -p apps/flutter/build/web
+          echo "<html><body><h1>Flutter Web Placeholder CI</h1></body></html>" > apps/flutter/build/web/index.html
+          cat > .env.demo <<EOF
+          APP_ENV=demo
+          DEMO_DB_USER=edugabon_demo
+          DEMO_DB_PASSWORD=ci-disposable-$(openssl rand -hex 12)
+          DEMO_DB_NAME=edugabon_demo
+          SESSION_SECRET=ci-session-$(openssl rand -hex 24)
+          DEMO_PORT=8080
+          EOF
+
+      - name: Build & démarrage réel Docker Compose (PostgreSQL 16 + Backend + Nginx)
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              echo "OK: Gateway + Backend + PostgreSQL 16 prêts (tentative $i)"
+              break
+            fi
+            sleep 3
+          done
+          curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'
+
+      - name: Vérification reverse proxy Nginx (/api/health, /, /flutter/)
+        run: |
+          set -euo pipefail
+          curl -sf -o /dev/null -w "API %{http_code}\n" http://127.0.0.1:8080/api/health
+          curl -sf -o /dev/null -w "REACT %{http_code}\n" http://127.0.0.1:8080/auth
+          curl -sf -o /dev/null -w "FLUTTER %{http_code}\n" http://127.0.0.1:8080/flutter/
+
+      - name: Vérification absence de SUPER_ADMIN créé par le seed + idempotence 2e exécution
+        run: |
+          set -euo pipefail
+          SA_COUNT="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+          echo "SUPER_ADMIN count=$SA_COUNT"
+          test "$SA_COUNT" = "0"
+          USERS_BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users;")"
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend \
+            bash -lc "NODE_ENV=development APP_ENV=demo npx tsx scripts/seed-demo-complete.ts"
+          USERS_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users;")"
+          echo "app_users before=$USERS_BEFORE after=$USERS_AFTER"
+          test "$USERS_BEFORE" = "$USERS_AFTER"
+
+      - name: Test persistance après redémarrage complet des conteneurs
+        run: |
+          set -euo pipefail
+          BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM students;")"
+          docker compose --env-file .env.demo -f docker-compose.demo.yml restart postgres backend gateway
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              break
+            fi
+            sleep 3
+          done
+          AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM students;")"
+          echo "students before_restart=$BEFORE after_restart=$AFTER"
+          test "$BEFORE" = "$AFTER"
+          test "$AFTER" -gt 0
+
+      - name: Suite E2E 4 rôles (ADMIN / TEACHER / PARENT / STUDENT)
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
+          API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
+          rm -f /tmp/ci-demo-creds.json
+
+      - name: Émission résumé & logs sur échec
+        if: failure()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml ps
+          docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=80 backend postgres gateway | tail -n 60 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+
+      - name: Nettoyage conteneurs CI
+        if: always()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml down -v || true
+          rm -f .env.demo /tmp/ci-demo-creds.json

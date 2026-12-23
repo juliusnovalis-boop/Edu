@@ -17,13 +17,14 @@ class DocumentsPage extends ConsumerWidget {
       canWrite: user?.can('documents.manage') ?? false,
       fields: const [
         CrudFieldSpec(key: 'title', label: 'Titre', required: true),
-        CrudFieldSpec(key: 'category', label: 'Catégorie', options: ['bulletin', 'attestation', 'certificat', 'courrier', 'autre']),
-        CrudFieldSpec(key: 'file_url', label: 'URL du document'),
-        CrudFieldSpec(key: 'description', label: 'Description'),
+        CrudFieldSpec(key: 'type', label: 'Type', options: ['bulletin', 'attestation', 'certificat', 'courrier', 'autre']),
+        CrudFieldSpec(key: 'student_id', label: 'ID élève'),
+        CrudFieldSpec(key: 'class_id', label: 'ID classe'),
+        CrudFieldSpec(key: 'data', label: 'Contenu / référence JSON'),
       ],
       titleBuilder: (r) => (r['title'] ?? 'Document').toString(),
-      subtitleBuilder: (r) => '${r['category'] ?? '-'} · ${r['created_at'] ?? ''}',
-      badgeBuilder: (r) => (r['category'] ?? '').toString(),
+      subtitleBuilder: (r) => '${r['type'] ?? '-'} · ${r['created_at'] ?? ''}',
+      badgeBuilder: (r) => (r['type'] ?? '').toString(),
     );
   }
 }

@@ -18,15 +18,9 @@ class ParentsPage extends ConsumerWidget {
       fields: const [
         CrudFieldSpec(key: 'parent_user_id', label: 'ID compte parent', required: true),
         CrudFieldSpec(key: 'student_id', label: 'ID élève', required: true),
-        CrudFieldSpec(
-          key: 'relationship',
-          label: 'Lien',
-          options: ['pere', 'mere', 'tuteur', 'autre'],
-        ),
       ],
       titleBuilder: (r) => 'Parent ${r['parent_user_id'] ?? '-'} → Élève ${r['student_id'] ?? '-'}',
-      subtitleBuilder: (r) => 'Lien : ${r['relationship'] ?? 'tuteur'}',
-      badgeBuilder: (r) => (r['status'] ?? 'ACTIVE').toString(),
+      subtitleBuilder: (r) => 'Créé le ${r['created_at'] ?? '-'}',
     );
   }
 }

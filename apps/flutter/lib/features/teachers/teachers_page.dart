@@ -11,10 +11,16 @@ class TeachersPage extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).user;
     return GenericCrudPage(
       title: 'Enseignants',
-      subtitle: 'Annuaire du corps enseignant et gestion des profils.',
+      subtitle: 'Annuaire du corps enseignant (création via Gestion des comptes /api/auth/users).',
       table: 'teachers',
       icon: Icons.badge_outlined,
       canWrite: user?.can('users.update') ?? false,
+      canDelete: user?.can('users.delete') ?? false,
+      customCreate: (ref, payload) async {
+        throw Exception(
+          'La création d\'un enseignant nécessite un compte associé via /api/auth/users (rôle TEACHER).',
+        );
+      },
       fields: const [
         CrudFieldSpec(key: 'first_name', label: 'Prénom', required: true),
         CrudFieldSpec(key: 'last_name', label: 'Nom', required: true),

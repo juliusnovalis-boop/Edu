@@ -93,6 +93,7 @@ class StudentsPage extends ConsumerWidget {
       table: 'students',
       icon: Icons.school_outlined,
       canWrite: canWrite,
+      canDelete: true,
       extraActions: [
         if (canWrite)
           OutlinedButton.icon(
@@ -102,6 +103,7 @@ class StudentsPage extends ConsumerWidget {
           ),
       ],
       fields: const [
+        CrudFieldSpec(key: 'account_id', label: 'ID compte élève (existant)'),
         CrudFieldSpec(key: 'first_name', label: 'Prénom', required: true),
         CrudFieldSpec(key: 'last_name', label: 'Nom', required: true),
         CrudFieldSpec(key: 'gender', label: 'Genre', options: ['M', 'F']),
@@ -110,23 +112,16 @@ class StudentsPage extends ConsumerWidget {
         CrudFieldSpec(key: 'parent_name', label: 'Nom du parent'),
         CrudFieldSpec(key: 'parent_phone', label: 'Téléphone parent'),
       ],
-      customLoader: (ref) async {
-        final res = await ref.read(dioClientProvider).get<dynamic>('/api/students/directory');
-        final data = res.data;
-        if (data is List) {
-          return data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-        }
-        if (data is Map && data['students'] is List) {
-          return (data['students'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-        return ref.read(genericDataRepoProvider).list('students');
-      },
       customCreate: (ref, payload) async {
-        await ref.read(dioClientProvider).post<dynamic>('/api/students/directory', data: payload);
+        await ref.read(dioClientProvider).post<dynamic>(
+              '/api/students/directory',
+              data: {
+                'accountId': payload['account_id'],
+                ...payload,
+              },
+            );
       },
+      customLoader: (ref) => ref.read(genericDataRepoProvider).list('students'),
       customUpdate: (ref, id, payload) async {
         await ref.read(dioClientProvider).put<dynamic>(
               '/api/students/directory',
