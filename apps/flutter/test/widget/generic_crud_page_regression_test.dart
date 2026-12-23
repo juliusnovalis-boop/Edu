@@ -287,11 +287,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Modifier — Test Labels'), findsOneWidget);
 
-      // GCR-06 : vérifier le préremplissage des champs
-      expect(find.text('Titre initial'), findsOneWidget);
-      expect(find.text('Ancienne note'), findsOneWidget);
+      // GCR-06 : vérifier le préremplissage des champs DANS le dialogue
+      final dialog = find.byType(AlertDialog);
+      expect(find.descendant(of: dialog, matching: find.text('Titre initial')), findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text('Ancienne note')), findsOneWidget);
       // GCR-11 : libellé français affiché (pas 'parent')
-      expect(find.text('Parent'), findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.text('Parent')), findsOneWidget);
 
       // Changer 'Parent' -> 'Enseignant' et modifier le titre
       await tester.tap(find.byType(DropdownButton<String>));
