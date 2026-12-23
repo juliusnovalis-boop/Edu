@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/auth/auth_controller.dart';
@@ -26,12 +27,28 @@ import '../features/timetable/timetable_page.dart';
 import '../shared/widgets/status_views.dart';
 import 'app_shell.dart';
 
-final appRouterProvider = Provider<GoRouter>((ref) {
-  final auth = ref.watch(authControllerProvider);
+class _AuthRefreshNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
 
-  return GoRouter(
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _AuthRefreshNotifier();
+
+  // Ne recrée JAMAIS GoRouter lors des transitions d'authentification (ANO-LOGOUT-401).
+  // Déclenche uniquement un refresh de redirection lorsque le statut ou l'utilisateur change.
+  ref.listen<AuthState>(authControllerProvider, (previous, next) {
+    final prevKey = (previous?.status, previous?.user?.userId);
+    final nextKey = (next.status, next.user?.userId);
+    if (prevKey != nextKey) {
+      refreshNotifier.notify();
+    }
+  });
+
+  final router = GoRouter(
     initialLocation: '/dashboard',
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
+      final auth = ref.read(authControllerProvider);
       final path = state.uri.path;
       if (auth.status == AuthStatus.initializing) return null;
       if (!auth.isAuthenticated && path != '/login') return '/login';
@@ -45,8 +62,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         builder: (context, state, child) {
+          final auth = ref.read(authControllerProvider);
           if (auth.status == AuthStatus.initializing) {
             return const EduLoadingView(message: 'Vérification de la session...');
+          }
+          // Empêche toute instanciation d'écran protégé (ex. DashboardPage) sans session active.
+          if (!auth.isAuthenticated) {
+            return const SizedBox.shrink();
           }
           return AppShell(location: state.uri.path, child: child);
         },
@@ -75,4 +97,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
+
+  return router;
 });

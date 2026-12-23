@@ -99,7 +99,7 @@ class AppShell extends ConsumerWidget {
             if (wide)
               SizedBox(
                 width: 240,
-                child: ColoredBox(
+                child: Material(
                   color: EduGabonColors.ink,
                   child: _SidebarList(items: items, location: location, closeDrawer: false),
                 ),
@@ -125,38 +125,53 @@ class _SidebarList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final active = location == item.route || location.startsWith('${item.route}/');
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: ListTile(
-            dense: true,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            tileColor: active ? EduGabonColors.yellow : Colors.transparent,
-            leading: Icon(
-              item.icon,
-              size: 20,
-              color: active ? EduGabonColors.ink : EduGabonColors.ivory,
-            ),
-            title: Text(
-              item.label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? EduGabonColors.ink : EduGabonColors.ivory,
+    return Semantics(
+      label: 'Navigation principale',
+      container: true,
+      explicitChildNodes: true,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final active = location == item.route || location.startsWith('${item.route}/');
+          void handleTap() {
+            if (closeDrawer) Navigator.of(context).pop();
+            context.go(item.route);
+          }
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Semantics(
+              container: true,
+              button: true,
+              selected: active,
+              label: item.label,
+              excludeSemantics: true,
+              onTap: handleTap,
+              child: ListTile(
+                dense: true,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                tileColor: active ? EduGabonColors.yellow : Colors.transparent,
+                leading: Icon(
+                  item.icon,
+                  size: 20,
+                  color: active ? EduGabonColors.ink : EduGabonColors.ivory,
+                ),
+                title: Text(
+                  item.label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? EduGabonColors.ink : EduGabonColors.ivory,
+                  ),
+                ),
+                onTap: handleTap,
               ),
             ),
-            onTap: () {
-              if (closeDrawer) Navigator.of(context).pop();
-              context.go(item.route);
-            },
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

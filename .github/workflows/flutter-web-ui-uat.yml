@@ -4,6 +4,7 @@ on:
   push:
     branches: [arena/f9c343b9-edu]
     paths:
+      - "apps/flutter/**"
       - "scripts/uat-flutter-web-ui.mjs"
       - "scripts/uat-base-href-check.mjs"
       - ".github/workflows/flutter-web-ui-uat.yml"

@@ -255,6 +255,9 @@ class _GenericCrudPageState extends ConsumerState<GenericCrudPage> {
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (context, idx) {
                   final row = filtered[idx];
+                  final rowTitle = widget.titleBuilder(row).trim();
+                  final editLabel = rowTitle.isEmpty ? 'Modifier' : 'Modifier $rowTitle';
+                  final deleteLabel = rowTitle.isEmpty ? 'Supprimer' : 'Supprimer $rowTitle';
                   final badge = widget.badgeBuilder?.call(row);
                   return ListTile(
                     leading: CircleAvatar(
@@ -266,26 +269,44 @@ class _GenericCrudPageState extends ConsumerState<GenericCrudPage> {
                       style: const TextStyle(fontWeight: FontWeight.w700, color: EduGabonColors.ink),
                     ),
                     subtitle: Text(widget.subtitleBuilder(row)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (badge != null && badge.isNotEmpty) ...[
-                          EduBadge(label: badge),
-                          const SizedBox(width: 8),
+                    trailing: Semantics(
+                      container: true,
+                      explicitChildNodes: true,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (badge != null && badge.isNotEmpty) ...[
+                            EduBadge(label: badge),
+                            const SizedBox(width: 8),
+                          ],
+                          if (widget.canWrite)
+                            Semantics(
+                              container: true,
+                              button: true,
+                              label: editLabel,
+                              excludeSemantics: true,
+                              onTap: () => _openEditor(row),
+                              child: IconButton(
+                                tooltip: 'Modifier',
+                                icon: const Icon(Icons.edit_outlined, size: 20),
+                                onPressed: () => _openEditor(row),
+                              ),
+                            ),
+                          if (widget.canWrite && widget.canDelete)
+                            Semantics(
+                              container: true,
+                              button: true,
+                              label: deleteLabel,
+                              excludeSemantics: true,
+                              onTap: () => _confirmDelete(row),
+                              child: IconButton(
+                                tooltip: 'Supprimer',
+                                icon: const Icon(Icons.delete_outline, color: EduGabonColors.danger, size: 20),
+                                onPressed: () => _confirmDelete(row),
+                              ),
+                            ),
                         ],
-                        if (widget.canWrite)
-                          IconButton(
-                            tooltip: 'Modifier',
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                            onPressed: () => _openEditor(row),
-                          ),
-                        if (widget.canWrite && widget.canDelete)
-                          IconButton(
-                            tooltip: 'Supprimer',
-                            icon: const Icon(Icons.delete_outline, color: EduGabonColors.danger, size: 20),
-                            onPressed: () => _confirmDelete(row),
-                          ),
-                      ],
+                      ),
                     ),
                   );
                 },

@@ -424,6 +424,7 @@ async function loginViaUi(page, identifier, password, { expectSuccess = true } =
 }
 
 async function logoutViaUi(page) {
+  const apiBefore = apiEvents.length;
   const respPromise = page.waitForResponse(
     (r) => r.url().includes("/api/auth/logout") && r.request().method() === "POST",
     { timeout: 10000 },
@@ -432,6 +433,12 @@ async function logoutViaUi(page) {
   const resp = await respPromise;
   const backToLogin = await waitForSemanticText(page, "Connexion à votre espace", 12000);
   if (!backToLogin) throw new Error("Écran de connexion non affiché après déconnexion");
+  // Attend un bref instant pour détecter toute requête parasite post-logout (ANO-LOGOUT-401)
+  await page.waitForTimeout(900);
+  const afterLogoutApis = apiEvents.slice(apiBefore).filter((a) => a.path !== "/api/auth/logout");
+  if (afterLogoutApis.length > 0) {
+    throw new Error(`Requêtes parasites après logout (ANO-LOGOUT-401): ${JSON.stringify(afterLogoutApis)}`);
+  }
   return resp ? resp.status() : null;
 }
 
@@ -567,14 +574,19 @@ async function main() {
         hasSemHost: Boolean(semHost),
         semHostChildren: semHost ? semHost.childElementCount : -1,
         docCount: docNodes.length,
-        fvCount: fvNodes.length,
-        gpCount: gpNodes.length,
-        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 45),
-        sampleFv: fvNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 35),
+        sidebarCount: docNodes.filter((s) => {
+          const m = s.match(/@\((\d+),/);
+          return m && Number(m[1]) < 245 && (s.includes("[a=") || s.includes("[t="));
+        }).length,
+        sidebarSample: docNodes.filter((s) => {
+          const m = s.match(/@\((\d+),/);
+          return m && Number(m[1]) < 245 && (s.includes("[a=") || s.includes("[t="));
+        }).slice(0, 22),
+        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 20),
       };
     });
     fs.writeFileSync(path.join(OUT_DIR, "sidebar-dom-diag.txt"), JSON.stringify(diag));
-    return `loginStatus=${st} dashboardVisible=true docSem=${diag.docCount} fvShadow=${diag.hasFvShadow}(${diag.fvCount}) gpShadow=${diag.hasGpShadow}(${diag.gpCount})`;
+    return `loginStatus=${st} dashboardVisible=true docSem=${diag.docCount} sidebarSem=${diag.sidebarCount}`;
   });
 
   await record("A4-RELOAD-SESSION", "A-Auth", "Reload F5 -> persistance session HttpOnly + storage vide", async () => {
@@ -638,9 +650,7 @@ async function main() {
     { id: "B19", idx: 18, menu: "Audit", heading: "Audit", route: "#/audit", shotName: "B19-audit" },
   ];
 
-  // Calibration dynamique des coordonnées du sidebar (M3 AppBar=56px, padding=12px, item ~44-52px)
-  let sidebarStep = 44; // fallback M3 dense ListTile(40) + Padding(4)
-  let sidebarStartY = 90; // centre estimé de l'item 0 ("Tableau de bord")
+  // Défilement molette barre latérale (items virtualisés dans ListView.builder)
 
   async function scrollSidebarTop() {
     await page.mouse.move(120, 420);
@@ -660,77 +670,38 @@ async function main() {
     await page.waitForTimeout(200);
   }
 
-  async function clickSidebarByCoord(mod, targetIdx = mod.idx) {
-    // 1. Tente d'abord via la sémantique si présente dans le sidebar
+  async function clickSidebarBySemantics(mod) {
+    // 1. Recherche sémantique stricte dans la barre latérale (x < 250) — zéro clic par coordonnées !
     try {
-      await clickSemantic(page, mod.menu, { exact: true, maxX: 250, timeoutMs: 700 });
+      await clickSemantic(page, mod.menu, { exact: true, maxX: 250, role: "button", timeoutMs: 1800 });
       return "semantics";
-    } catch { /* fallback coordonnées réelles */ }
+    } catch { /* tenter après défilement de la barre latérale */ }
 
-    // 2. Défile vers le haut ou le bas du sidebar selon l'index
-    const estY = sidebarStartY + targetIdx * sidebarStep;
-    if (estY <= 860) {
-      await scrollSidebarTop();
-      await page.mouse.click(120, estY);
-      await page.waitForTimeout(450);
-      if (await waitForSemanticText(page, mod.heading, 2500)) {
-        return `coord(${Math.round(estY)})`;
-      }
-      // Mini-balayage autour de la position estimée (uniquement si l'item a un décalage de quelques px)
-      for (const delta of [-12, 12, -24, 24, 36]) {
-        const yTry = estY + delta;
-        if (yTry < 64 || yTry > 890) continue;
-        await page.mouse.click(120, yTry);
-        await page.waitForTimeout(400);
-        if (await waitForSemanticText(page, mod.heading, 1800)) {
-          return `coord(${Math.round(yTry)})`;
-        }
-      }
-    } else {
-      await scrollSidebarBottom();
-      // Depuis le bas (y=888 = bas padding 12px du dernier item #18 "Audit")
-      const distFromBottom = (modules.length - 1) - targetIdx;
-      const yFromBot = 888 - (sidebarStep / 2) - distFromBottom * sidebarStep;
-      await page.mouse.click(120, yFromBot);
-      await page.waitForTimeout(450);
-      if (await waitForSemanticText(page, mod.heading, 2500)) {
-        return `coord_bot(${Math.round(yFromBot)})`;
-      }
-      for (const delta of [-16, 16, -32, 32]) {
-        const yTry = yFromBot + delta;
-        if (yTry < 64 || yTry > 890) continue;
-        await page.mouse.click(120, yTry);
-        await page.waitForTimeout(400);
-        if (await waitForSemanticText(page, mod.heading, 1800)) {
-          return `coord_bot(${Math.round(yTry)})`;
-        }
-      }
-    }
+    // 2. Défile vers le haut puis vers le bas (items virtualisés dans ListView.builder)
+    await scrollSidebarBottom();
+    try {
+      await clickSemantic(page, mod.menu, { exact: true, maxX: 250, role: "button", timeoutMs: 1800 });
+      return "semantics_scrolled_bot";
+    } catch { /* tenter en haut */ }
 
-    // 3. Ultime constatation : si la coordonnée n'a pas changé d'écran, échouer honnêtement
-    throw new Error(`Navigation sidebar échouée pour "${mod.menu}" (estY=${Math.round(estY)}, heading="${mod.heading}" non trouvé)`);
+    await scrollSidebarTop();
+    await clickSemantic(page, mod.menu, { exact: true, maxX: 250, role: "button", timeoutMs: 2500 });
+    return "semantics_scrolled_top";
   }
 
   for (const mod of modules) {
     await record(mod.id, "B-Navigation", `Navigation UI → ${mod.menu}`, async () => {
       const apiBefore = apiEvents.length;
-      const navMethod = await clickSidebarByCoord(mod);
+      const navMethod = await clickSidebarBySemantics(mod);
       await waitForLoadingGone(page, 12000);
       const ok = await waitForSemanticText(page, mod.heading, 10000);
-      if (!ok) throw new Error(`Titre "${mod.heading}" absent après clic sidebar "${mod.menu}"`);
+      if (!ok) throw new Error(`Titre "${mod.heading}" absent après clic sémantique "${mod.menu}"`);
       const rect = await page.evaluate(() => {
         const el = document.querySelector("flutter-view, flt-glass-pane, canvas");
         const r = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
         return { w: Math.round(r.width), h: Math.round(r.height) };
       });
       if (rect.w < 300 || rect.h < 300) throw new Error(`Zone de rendu invalide: ${rect.w}x${rect.h}`);
-      // Calibration fine dès que B02 ("Établissements") ou B03 ("Années scolaires") est atteint
-      if (mod.id === "B02" && navMethod.startsWith("coord(")) {
-        const hitY = Number(navMethod.match(/coord\((\d+)\)/)?.[1]);
-        if (hitY) {
-          sidebarStep = Math.max(40, Math.min(56, hitY - sidebarStartY));
-        }
-      }
       const newApis = apiEvents.slice(apiBefore);
       const apiErrs = newApis.filter((a) => a.status >= 500);
       if (apiErrs.length > 0) throw new Error(`HTTP 5xx observé: ${JSON.stringify(apiErrs)}`);
@@ -740,10 +711,10 @@ async function main() {
     });
   }
 
-  // ── C. FORMULAIRES ET CRUD RÉEL (Classes : validation, annulation, création, suppression UI)
+  // ── C. FORMULAIRES ET CRUD RÉEL (Classes : validation, annulation, création, suppression UI par nom accessible)
   const syntheticClassName = `UAT-UI-CLASSE-${Date.now().toString().slice(-6)}`;
-  await record("C1-CRUD-CLASSES", "C-Forms-CRUD", "Classes : validation vide, annulation, dropdown, création, affichage et suppression UI", async () => {
-    await clickSidebarByCoord(modules[6]); // Classes
+  await record("C1-CRUD-CLASSES", "C-Forms-CRUD", "Classes : validation vide, annulation, dropdown, création, affichage et suppression UI par nom accessible", async () => {
+    await clickSidebarBySemantics(modules[6]); // Classes
     await waitForLoadingGone(page, 10000);
 
     // 1. Ouverture formulaire
@@ -807,12 +778,14 @@ async function main() {
     if (!appeared) throw new Error(`"${syntheticClassName}" introuvable dans l'interface après création`);
     await shot(page, "C4-classes-created");
 
-    // 7. Nettoyage STRICTEMENT via le bouton UI Supprimer + confirmation
+    // 7. Nettoyage STRICTEMENT via le bouton accessible "Supprimer <nom>" + confirmation
     observedClassDeleteStatus = null;
-    await clickDeleteButtonForRow(page, syntheticClassName);
+    await clickSemantic(page, `Supprimer ${syntheticClassName}`, { role: "button", exact: true, timeoutMs: 8000 });
+    await page.waitForTimeout(400);
     if (!(await waitForSemanticText(page, "Confirmer la suppression", 5000))) {
       throw new Error("Dialogue de confirmation de suppression non affiché");
     }
+    await shot(page, "C5-classes-delete-confirm");
     const delRespPromise = page.waitForResponse(
       (r) => r.url().includes("/api/data/classes/") && r.request().method() === "DELETE",
       { timeout: 10000 },
@@ -824,8 +797,9 @@ async function main() {
     await waitForLoadingGone(page, 10000);
     const stillThere = await waitForSemanticText(page, syntheticClassName, 1500);
     if (stillThere) throw new Error(`"${syntheticClassName}" toujours visible après suppression UI`);
+    await shot(page, "C6-classes-deleted");
 
-    return `validation=Champ_requis cancelNoPost=true dropdownLycee=${dropdownChanged} createHTTP=${cStatus} visibleInList=true deleteHTTP=${dStatus} cleaned=true`;
+    return `validation=Champ_requis cancelNoPost=true dropdownLycee=${dropdownChanged} createHTTP=${cStatus} visibleInList=true deleteA11yBtn=true deleteHTTP=${dStatus} cleaned=true`;
   });
 
   // ── D. MESSAGERIE RÉELLE (libellés FR + valeur API minuscule + nettoyage UI)
@@ -834,7 +808,7 @@ async function main() {
     if (!observedParentUserId) {
       throw new Error("Aucun parent_user_id observé passivement lors de l'ouverture du module Parents");
     }
-    await clickSidebarByCoord(modules[16]); // Messagerie
+    await clickSidebarBySemantics(modules[16]); // Messagerie
     await waitForLoadingGone(page, 10000);
     await clickSemantic(page, "Ajouter", { role: "button", timeoutMs: 8000 });
     if (!(await waitForSemanticText(page, "Ajouter — Messages", 6000))) {
@@ -881,12 +855,14 @@ async function main() {
     if (!msgVisible) throw new Error(`Message "${syntheticMsgSubject}" absent de l'interface après envoi`);
     await shot(page, "D2-messaging-sent");
 
-    // Nettoyage STRICTEMENT via le bouton UI Supprimer
+    // Nettoyage STRICTEMENT via le bouton accessible "Supprimer <objet>" + confirmation
     observedMessageDeleteStatus = null;
-    await clickDeleteButtonForRow(page, syntheticMsgSubject);
+    await clickSemantic(page, `Supprimer ${syntheticMsgSubject}`, { role: "button", exact: true, timeoutMs: 8000 });
+    await page.waitForTimeout(400);
     if (!(await waitForSemanticText(page, "Confirmer la suppression", 5000))) {
       throw new Error("Confirmation de suppression du message absente");
     }
+    await shot(page, "D3-messaging-delete-confirm");
     const delPromise = page.waitForResponse(
       (r) => r.url().includes("/api/data/messages/") && r.request().method() === "DELETE",
       { timeout: 10000 },
@@ -896,13 +872,16 @@ async function main() {
     const dStatus = delResp ? delResp.status() : observedMessageDeleteStatus;
     if (dStatus !== 200) throw new Error(`DELETE /api/data/messages/{id} attendu 200, reçu ${dStatus}`);
     await waitForLoadingGone(page, 10000);
+    const msgStillThere = await waitForSemanticText(page, syntheticMsgSubject, 1500);
+    if (msgStillThere) throw new Error(`Message "${syntheticMsgSubject}" toujours visible après suppression UI`);
+    await shot(page, "D4-messaging-deleted");
 
-    return `labels=[Élève,Parent,Enseignant] apiRecipientType="${observedMessageCreatePayload?.recipient_type}" createHTTP=${mStatus} visibleInList=true deleteHTTP=${dStatus} cleaned=true`;
+    return `labels=[Élève,Parent,Enseignant] apiRecipientType="${observedMessageCreatePayload?.recipient_type}" createHTTP=${mStatus} deleteA11yBtn=true deleteHTTP=${dStatus} cleaned=true`;
   });
 
   // ── F. RESPONSIVE (1440x900, 768x1024, 390x844) ────────────────────────────
   await record("F1-RESPONSIVE", "F-Responsive", "Responsive 1440x900, 768x1024, 390x844 + drawer mobile + dialogue Classes mobile", async () => {
-    await clickSidebarByCoord(modules[0]); // Tableau de bord
+    await clickSidebarBySemantics(modules[0]); // Tableau de bord
     await waitForLoadingGone(page, 10000);
 
     const resultsVp = [];
@@ -962,28 +941,35 @@ async function main() {
     return `settingsInMenu=false uiDenied=true serverGETSettingsHTTP=${observedAdminSettingsStatus}`;
   });
 
-  await record("E2-TEACHER-TIMETABLE", "E-Permissions", "TEACHER : Emploi du temps strictement en lecture seule (aucun Ajouter/Modifier/Supprimer)", async () => {
+  await record("E2-TEACHER-TIMETABLE", "E-Permissions", "TEACHER : raccourcis autorisés présents + Emploi du temps strictement lecture seule", async () => {
     await loginViaUi(page, "EDU-GSSE-PROF", creds["EDU-GSSE-PROF"], { expectSuccess: true });
-    const hasSettings = await hasSemanticLabel(page, "Paramètres IA", { exact: true });
-    const hasAudit = await hasSemanticLabel(page, "Audit", { exact: true });
+    const hasSettings = await hasSemanticLabel(page, "Paramètres IA", { exact: true, maxX: 250 });
+    const hasAudit = await hasSemanticLabel(page, "Audit", { exact: true, maxX: 250 });
     if (hasSettings || hasAudit) throw new Error(`Menus interdits visibles pour TEACHER: settings=${hasSettings}, audit=${hasAudit}`);
-    await clickSemantic(page, "Emploi du temps", { exact: true, timeoutMs: 8000 });
+    const tStuQuick = await hasSemanticLabel(page, "Élèves", { exact: true, role: "button" });
+    const tQrQuick = await hasSemanticLabel(page, "Pointage QR (HID)", { exact: true, role: "button" });
+    if (!tStuQuick || !tQrQuick) throw new Error(`Raccourcis autorisés absents TEACHER: eleves=${tStuQuick}, qr=${tQrQuick}`);
+    await clickSemantic(page, "Emploi du temps", { exact: true, maxX: 250, role: "button", timeoutMs: 8000 });
     await waitForLoadingGone(page, 10000);
     const hasAdd = await hasSemanticLabel(page, "Ajouter", { exact: true, role: "button" });
-    const hasEdit = await hasSemanticLabel(page, "Modifier", { exact: true, role: "button" });
-    const hasDel = await hasSemanticLabel(page, "Supprimer", { exact: true, role: "button" });
+    const hasEdit = await hasSemanticLabel(page, "Modifier", { role: "button" });
+    const hasDel = await hasSemanticLabel(page, "Supprimer", { role: "button" });
     await shot(page, "E2-teacher-timetable-readonly");
     if (hasAdd || hasEdit || hasDel) {
       throw new Error(`Boutons d'écriture visibles pour TEACHER: add=${hasAdd} edit=${hasEdit} del=${hasDel}`);
     }
     await logoutViaUi(page);
-    return `readOnly=true add=false edit=false delete=false settingsInMenu=false auditInMenu=false`;
+    return `readOnly=true add=false edit=false delete=false quickEleves=true quickQr=true settingsInMenu=false auditInMenu=false logoutZeroExtraCalls=true`;
   });
 
-  await record("E3-PARENT-QR", "E-Permissions", "PARENT : Pointage QR absent du menu + accès direct /#/qr bloqué", async () => {
+  await record("E3-PARENT-QR", "E-Permissions", "PARENT : Pointage QR et raccourcis Élèves/QR absents + accès direct /#/qr bloqué", async () => {
     await loginViaUi(page, "EDU-GSSE-PAR", creds["EDU-GSSE-PAR"], { expectSuccess: true });
-    const qrInMenu = await hasSemanticLabel(page, "Pointage QR", { exact: true });
-    if (qrInMenu) throw new Error("Pointage QR ne doit pas être visible dans le menu PARENT");
+    const qrInMenu = await hasSemanticLabel(page, "Pointage QR", { exact: true, maxX: 250 });
+    const stuQuick = await hasSemanticLabel(page, "Élèves", { exact: true, role: "button" });
+    const qrQuick = await hasSemanticLabel(page, "Pointage QR (HID)", { exact: true, role: "button" });
+    if (qrInMenu || stuQuick || qrQuick) {
+      throw new Error(`Accès interdits visibles PARENT: sidebarQR=${qrInMenu}, quickEleves=${stuQuick}, quickQR=${qrQuick}`);
+    }
     markExpectedNegative("GET", "/api/qr/attendance/sessions", 403);
     observedParentQrStatus = null;
     await page.goto(`${APP_URL}#/qr`, { waitUntil: "networkidle", timeout: 30000 });
@@ -996,16 +982,23 @@ async function main() {
       throw new Error(`GET /api/qr/attendance/sessions attendu 403 pour PARENT, reçu ${observedParentQrStatus}`);
     }
     await logoutViaUi(page);
-    return `qrInMenu=false serverQRSessionsHTTP=${observedParentQrStatus} uiBlockedText=${blocked}`;
+    return `qrInMenu=false quickEleves=false quickQr=false serverQRSessionsHTTP=${observedParentQrStatus} uiBlockedText=${blocked} logoutZeroExtraCalls=true`;
   });
 
-  await record("E4-STUDENT-CREATE", "E-Permissions", "STUDENT : Élèves absent du menu latéral + pas de bouton Ajouter sur /#/students", async () => {
+  await record("E4-STUDENT-CREATE", "E-Permissions", "STUDENT : Élèves/QR absents du menu ET d'Accès rapide + pas de bouton Ajouter sur /#/students", async () => {
     await loginViaUi(page, "EDU-GSSE-ELV", creds["EDU-GSSE-ELV"], { expectSuccess: true });
     const stuInSidebar = await hasSemanticLabel(page, "Élèves", { exact: true, maxX: 250 });
     const qrInSidebar = await hasSemanticLabel(page, "Pointage QR", { exact: true, maxX: 250 });
     const stuDashQuickBtn = await hasSemanticLabel(page, "Élèves", { exact: true, role: "button" });
-    const qrDashQuickBtn = await hasSemanticLabel(page, "Pointage QR", { role: "button" });
-    if (stuInSidebar || qrInSidebar) throw new Error(`Menus latéraux interdits visibles STUDENT: élèves=${stuInSidebar}, qr=${qrInSidebar}`);
+    const qrDashQuickBtn = await hasSemanticLabel(page, "Pointage QR (HID)", { exact: true, role: "button" });
+    const ttQuickBtn = await hasSemanticLabel(page, "Emploi du temps", { exact: true, role: "button" });
+    const notesQuickBtn = await hasSemanticLabel(page, "Notes", { exact: true, role: "button" });
+    if (stuInSidebar || qrInSidebar || stuDashQuickBtn || qrDashQuickBtn) {
+      throw new Error(`Accès interdits visibles STUDENT: sideEleves=${stuInSidebar}, sideQr=${qrInSidebar}, quickEleves=${stuDashQuickBtn}, quickQr=${qrDashQuickBtn}`);
+    }
+    if (!ttQuickBtn || !notesQuickBtn) {
+      throw new Error(`Raccourcis autorisés absents STUDENT: timetable=${ttQuickBtn}, notes=${notesQuickBtn}`);
+    }
     markExpectedNegative("GET", "/api/data/students", 403);
     await page.goto(`${APP_URL}#/students`, { waitUntil: "networkidle", timeout: 30000 });
     await waitForFlutterAndEnableSemantics(page);
@@ -1014,7 +1007,7 @@ async function main() {
     await shot(page, "E4-student-create-denied");
     if (hasAdd) throw new Error("Bouton Ajouter visible pour STUDENT sur /#/students");
     await logoutViaUi(page);
-    return `sidebarStudents=false sidebarQr=false dashQuickBtnEleves=${stuDashQuickBtn} dashQuickBtnQr=${qrDashQuickBtn} addButtonOnStudentsPage=false`;
+    return `sidebarStudents=false sidebarQr=false quickEleves=false quickQr=false allowedQuickOk=true addButton=false logoutZeroExtraCalls=true`;
   });
 
   // Stop & save Playwright trace
