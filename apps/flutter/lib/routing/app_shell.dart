@@ -94,17 +94,27 @@ class AppShell extends ConsumerWidget {
               child: _SidebarList(items: items, location: location, closeDrawer: true),
             ),
       body: PaperBackground(
-        child: Row(
+        // Paint le contenu de la route AVANT la barre latérale (même ordre que Scaffold.appBar)
+        // afin que le BlockSemantics interne de la ModalRoute GoRouter ne masque pas
+        // la navigation latérale à l'arbre d'accessibilité Flutter Web / lecteurs d'écran.
+        child: Stack(
+          fit: StackFit.expand,
           children: [
+            Padding(
+              padding: EdgeInsets.only(left: wide ? 240 : 0),
+              child: child,
+            ),
             if (wide)
-              SizedBox(
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
                 width: 240,
                 child: Material(
                   color: EduGabonColors.ink,
                   child: _SidebarList(items: items, location: location, closeDrawer: false),
                 ),
               ),
-            Expanded(child: child),
           ],
         ),
       ),

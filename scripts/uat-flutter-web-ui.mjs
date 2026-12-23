@@ -704,12 +704,7 @@ async function main() {
   // ── C. FORMULAIRES ET CRUD RÉEL (Classes : validation, annulation, création, suppression UI par nom accessible)
   const syntheticClassName = `UAT-UI-CLASSE-${Date.now().toString().slice(-6)}`;
   await record("C1-CRUD-CLASSES", "C-Forms-CRUD", "Classes : validation vide, annulation, dropdown, création, affichage et suppression UI par nom accessible", async () => {
-    try {
-      await clickSidebarBySemantics(modules[6]); // Classes
-    } catch {
-      await page.goto(`${APP_URL}#/classes`, { waitUntil: "networkidle", timeout: 30000 });
-      await waitForFlutterAndEnableSemantics(page);
-    }
+    await clickSidebarBySemantics(modules[6]); // Classes
     await waitForLoadingGone(page, 10000);
 
     // 1. Ouverture formulaire
@@ -801,20 +796,9 @@ async function main() {
   const syntheticMsgSubject = `UAT-UI-MSG-${Date.now().toString().slice(-6)}`;
   await record("D1-MESSAGING-UI", "D-Messaging", "Messagerie UI : libellés Élève/Parent/Enseignant, payload API 'parent', affichage et suppression UI", async () => {
     if (!observedParentUserId) {
-      // Fallback observation passive depuis Parents (navigation navigateur directe si B05 n'a pas pu cliquer la sidebar)
-      await page.goto(`${APP_URL}#/parents`, { waitUntil: "networkidle", timeout: 30000 });
-      await waitForFlutterAndEnableSemantics(page);
-      await waitForLoadingGone(page, 8000);
-    }
-    if (!observedParentUserId) {
       throw new Error("Aucun parent_user_id observé passivement lors de l'ouverture du module Parents");
     }
-    try {
-      await clickSidebarBySemantics(modules[16]); // Messagerie
-    } catch {
-      await page.goto(`${APP_URL}#/messaging`, { waitUntil: "networkidle", timeout: 30000 });
-      await waitForFlutterAndEnableSemantics(page);
-    }
+    await clickSidebarBySemantics(modules[16]); // Messagerie
     await waitForLoadingGone(page, 10000);
     await clickSemantic(page, "Ajouter", { role: "button", timeoutMs: 8000 });
     if (!(await waitForSemanticText(page, "Ajouter — Messages", 6000))) {
