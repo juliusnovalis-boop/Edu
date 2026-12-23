@@ -4,14 +4,21 @@ import '../core/auth/auth_controller.dart';
 import '../core/network/providers.dart';
 import '../features/academic_years/academic_years_page.dart';
 import '../features/attendance/attendance_page.dart';
+import '../features/audit/audit_page.dart';
 import '../features/auth/login_page.dart';
 import '../features/classes/classes_page.dart';
 import '../features/dashboard/dashboard_page.dart';
+import '../features/documents/documents_page.dart';
 import '../features/establishments/establishments_page.dart';
 import '../features/grades/grades_page.dart';
+import '../features/knowledge/knowledge_page.dart';
+import '../features/messaging/messaging_page.dart';
+import '../features/notifications/notifications_page.dart';
 import '../features/parents/parents_page.dart';
 import '../features/payments/payments_page.dart';
+import '../features/qr/qr_attendance_page.dart';
 import '../features/report_cards/report_cards_page.dart';
+import '../features/settings/settings_page.dart';
 import '../features/students/students_page.dart';
 import '../features/subjects/subjects_page.dart';
 import '../features/teachers/teachers_page.dart';
@@ -57,29 +64,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/report-cards', builder: (_, __) => const ReportCardsPage()),
           GoRoute(path: '/attendance', builder: (_, __) => const AttendancePage()),
           GoRoute(path: '/payments', builder: (_, __) => const PaymentsPage()),
-          for (final entry in kAllNavEntries.where((e) => !const {
-                '/dashboard',
-                '/establishments',
-                '/academic-years',
-                '/students',
-                '/parents',
-                '/teachers',
-                '/classes',
-                '/subjects',
-                '/timetable',
-                '/grades',
-                '/report-cards',
-                '/attendance',
-                '/payments',
-              }.contains(e.route)))
-            GoRoute(
-              path: entry.route,
-              builder: (_, __) => EduEmptyView(
-                title: entry.label,
-                subtitle: 'Module en cours d\'intégration.',
-                icon: entry.icon,
-              ),
-            ),
+          GoRoute(path: '/qr', builder: (_, __) => const QrAttendancePage()),
+          GoRoute(path: '/documents', builder: (_, __) => const DocumentsPage()),
+          GoRoute(path: '/notifications', builder: (_, __) => const NotificationsPage()),
+          GoRoute(path: '/messaging', builder: (_, __) => const MessagingPage()),
+          GoRoute(path: '/knowledge', builder: (_, __) => const KnowledgePage()),
+          GoRoute(path: '/audit', builder: (_, __) => const AuditPage()),
+          GoRoute(path: '/settings', builder: (_, __) => const SettingsPage()),
         ],
       ),
     ],
