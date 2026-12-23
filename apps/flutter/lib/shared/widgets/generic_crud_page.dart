@@ -13,6 +13,7 @@ class CrudFieldSpec {
     this.hint,
     this.isNumber = false,
     this.options,
+    this.optionLabels,
   });
 
   final String key;
@@ -22,6 +23,7 @@ class CrudFieldSpec {
   final String? hint;
   final bool isNumber;
   final List<String>? options;
+  final Map<String, String>? optionLabels;
 }
 
 /// Écran CRUD générique connecté réellement au backend EduGabon (`/api/data/[table]`).
@@ -138,7 +140,10 @@ class _GenericCrudPageState extends ConsumerState<GenericCrudPage> {
                           decoration: InputDecoration(labelText: f.label),
                           items: [
                             for (final opt in f.options!)
-                              DropdownMenuItem(value: opt, child: Text(opt)),
+                              DropdownMenuItem(
+                                value: opt,
+                                child: Text(f.optionLabels?[opt] ?? opt),
+                              ),
                           ],
                           onChanged: (v) {
                             if (v != null) {

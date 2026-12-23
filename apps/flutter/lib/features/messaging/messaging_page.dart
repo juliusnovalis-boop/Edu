@@ -3,6 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/providers.dart';
 import '../../shared/widgets/generic_crud_page.dart';
 
+/// Valeurs `recipient_type` strictement autorisées par `POST /api/data/messages`
+/// (`src/app/api/data/[table]/route.ts:218` : `new Set(["student", "teacher", "parent"])`).
+/// `ADMIN` n'est pas pris en charge par le contrat serveur.
+const List<String> kMessageRecipientTypes = <String>[
+  'student',
+  'parent',
+  'teacher',
+];
+
+const Map<String, String> kMessageRecipientLabels = <String, String>{
+  'student': 'Élève',
+  'parent': 'Parent',
+  'teacher': 'Enseignant',
+};
+
+String messageRecipientLabel(Object? raw) {
+  final key = (raw ?? '').toString();
+  return kMessageRecipientLabels[key] ?? key;
+}
+
 class MessagingPage extends ConsumerWidget {
   const MessagingPage({super.key});
 
@@ -42,14 +62,15 @@ class MessagingPage extends ConsumerWidget {
                     CrudFieldSpec(
                       key: 'recipient_type',
                       label: 'Type de destinataire',
-                      options: ['STUDENT', 'PARENT', 'TEACHER', 'ADMIN'],
+                      options: kMessageRecipientTypes,
+                      optionLabels: kMessageRecipientLabels,
                     ),
                     CrudFieldSpec(key: 'subject', label: 'Objet', required: true),
                     CrudFieldSpec(key: 'body', label: 'Message', required: true),
                   ],
                   titleBuilder: (r) => (r['subject'] ?? 'Message').toString(),
                   subtitleBuilder: (r) => (r['body'] ?? '').toString(),
-                  badgeBuilder: (r) => (r['recipient_type'] ?? '').toString(),
+                  badgeBuilder: (r) => messageRecipientLabel(r['recipient_type']),
                 ),
                 GenericCrudPage(
                   title: 'Annonces',
