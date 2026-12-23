@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../config/app_config.dart';
 import '../errors/api_exception.dart';
-import 'dio_adapter_stub.dart' if (dart.library.html) 'dio_adapter_web.dart';
+import 'dio_adapter_stub.dart' if (dart.library.js_interop) 'dio_adapter_web.dart';
 
 /// Callback optionnel retournant le jeton Bearer pour les clients natifs uniquement.
 typedef NativeTokenProvider = Future<String?> Function();

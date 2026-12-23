@@ -192,7 +192,8 @@ class _ReportCardsPageState extends ConsumerState<ReportCardsPage> {
                 data.subjects,
                 _term,
               );
-              final studentRank = ranking.where((r) => r.studentId == studentId).firstOrNull?.rank;
+              final studentRankMatches = ranking.where((r) => r.studentId == studentId);
+              final studentRank = studentRankMatches.isEmpty ? null : studentRankMatches.first.rank;
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

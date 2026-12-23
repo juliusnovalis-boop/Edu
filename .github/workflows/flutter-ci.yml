@@ -55,11 +55,29 @@ jobs:
 
       - name: Analyse statique (flutter analyze)
         working-directory: ${{ env.FLUTTER_DIR }}
-        run: flutter analyze --no-fatal-infos
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E "^\s*(error|warning)" /tmp/analyze.out | head -n 20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
 
       - name: Tests unitaires et widgets (flutter test)
         working-directory: ${{ env.FLUTTER_DIR }}
-        run: flutter test
+        run: |
+          set +e
+          flutter test 2>&1 | tee /tmp/test.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 /tmp/test.out | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
 
   build-web:
     name: Build Web (ubuntu-latest)

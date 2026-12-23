@@ -25,7 +25,7 @@ class EduGabonTheme {
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: EduGabonColors.ivory,
-      cardTheme: CardThemeData(
+      cardTheme: CardTheme(
         color: EduGabonColors.card,
         elevation: 0,
         margin: EdgeInsets.zero,
