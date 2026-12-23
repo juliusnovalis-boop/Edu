@@ -136,8 +136,8 @@ jobs:
           retention-days: 14
 
   build-windows:
-    name: Build Windows x64 (windows-latest)
-    runs-on: windows-latest
+    name: Build Windows x64 (windows-2022)
+    runs-on: windows-2022
     needs: analyze-and-test
     steps:
       - uses: actions/checkout@v4
@@ -162,12 +162,10 @@ jobs:
           $rc = $LASTEXITCODE
           $out | Write-Host
           if ($rc -ne 0) {
-            $errLines = $out | Select-String -Pattern "error|ERROR|FAILED|fatal|Cannot" | Select-Object -Last 20
-            foreach ($l in $errLines) {
-              Write-Host "::error::$($l.Line)"
-            }
-            if (-not $errLines) {
-              $out | Select-Object -Last 20 | ForEach-Object { Write-Host "::error::$_" }
+            $out | Select-Object -Last 30 | ForEach-Object {
+              if ($_ -and $_.ToString().Trim()) {
+                Write-Host "::error::$($_.ToString().Trim())"
+              }
             }
             exit $rc
           }
@@ -178,8 +176,8 @@ jobs:
           retention-days: 14
 
   build-ios:
-    name: Build iOS --no-codesign (macos-latest)
-    runs-on: macos-latest
+    name: Build iOS --no-codesign (macos-15)
+    runs-on: macos-15
     needs: analyze-and-test
     steps:
       - uses: actions/checkout@v4
