@@ -1,0 +1,88 @@
+name: Flutter Web UAT (Playwright + Docker)
+
+on:
+  push:
+    branches: [arena/f9c343b9-edu]
+    paths:
+      - "scripts/uat-flutter-web.mjs"
+      - ".github/workflows/flutter-web-uat.yml"
+  workflow_dispatch:
+
+jobs:
+  flutter-web-uat:
+    name: Playwright Chromium · Real Flutter Web (/flutter/) · Docker DEMO
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.4"
+          channel: stable
+          cache: true
+
+      - name: Build Flutter Web release avec --base-href=/flutter/ (same-origin Nginx)
+        working-directory: apps/flutter
+        run: |
+          set -euo pipefail
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=web /tmp/eg_web_scaffold
+          [ -d web ] || cp -r /tmp/eg_web_scaffold/web web
+          flutter pub get
+          flutter build web --release --base-href=/flutter/
+
+      - name: Démarrage pile Docker Compose DEMO (PG 16 + Backend + Nginx avec vrai Flutter Web)
+        run: |
+          set -euo pipefail
+          cat > .env.demo <<EOF
+          APP_ENV=demo
+          DEMO_DB_USER=edugabon_demo
+          DEMO_DB_PASSWORD=ci-uat-$(openssl rand -hex 12)
+          DEMO_DB_NAME=edugabon_demo
+          SESSION_SECRET=ci-uat-sess-$(openssl rand -hex 24)
+          DEMO_PORT=8080
+          EOF
+          docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              echo "OK: Pile DEMO prête (tentative $i)"
+              break
+            fi
+            sleep 3
+          done
+          curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'
+          curl -sf -o /dev/null -w "REACT /auth %{http_code}\n" http://127.0.0.1:8080/auth
+          curl -sf -o /dev/null -w "FLUTTER /flutter/ %{http_code}\n" http://127.0.0.1:8080/flutter/
+
+      - name: Installation Playwright + Chromium (hors dépôt)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pw-uat
+          cd /tmp/pw-uat
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright >/dev/null
+          npx playwright install --with-deps chromium
+
+      - name: Exécution recette réelle Flutter Web (WEB-01..WEB-08 + robustesse)
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
+          NODE_PATH=/tmp/pw-uat/node_modules UAT_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json SHOT_DIR=/tmp/flutter-web-uat-shots node scripts/uat-flutter-web.mjs
+          rm -f /tmp/ci-demo-creds.json
+          SA="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+          echo "::notice::UAT_SUPER_ADMIN_COUNT=$SA"
+          test "$SA" = "0"
+
+      - name: Upload captures d'écran réelles Flutter Web (Desktop / Tablette / Mobile)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-uat-screenshots
+          path: /tmp/flutter-web-uat-shots
+          retention-days: 14
+
+      - name: Nettoyage conteneurs CI
+        if: always()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml down -v || true
+          rm -f .env.demo /tmp/ci-demo-creds.json
