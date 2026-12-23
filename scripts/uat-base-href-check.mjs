@@ -43,13 +43,30 @@ function serveDir(mountPath, filePath) {
 
 const server = http.createServer((req, res) => {
   const url = req.url || "/";
-  // Simule le montage exact sous /flutter/ (alias Nginx) sans modifier <base href="/">
-  const target = url.startsWith("/flutter/")
-    ? serveDir("/flutter", url)
-    : url.startsWith("/api/")
-      ? null
-      : serveDir("", url);
+  // Mode test contrôlé par en-tête / path :
+  //   /root-test/*    → testé sur un second serveur (port 8090) à la racine "/"
+  //   /flutter/*      → testé sur un troisième serveur (port 8091) où "/" ne sert PAS les assets Flutter (miroir exact de Nginx DEMO)
+  const target = serveDir("", url);
+  if (!target) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not found");
+    return;
+  }
+  const ext = path.extname(target).toLowerCase();
+  res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+  fs.createReadStream(target).pipe(res);
+});
 
+// Miroir exact de docker/nginx-demo.conf : SEUL /flutter/* sert les fichiers statiques Flutter.
+// Toute requête vers /main.dart.js ou /flutter_bootstrap.js à la racine renvoie 404 (côté React en prod/DEMO).
+const subpathServer = http.createServer((req, res) => {
+  const url = req.url || "/";
+  if (!url.startsWith("/flutter/")) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not served here (handled by React backend in Nginx DEMO)");
+    return;
+  }
+  const target = serveDir("/flutter", url);
   if (!target) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not found");
@@ -61,13 +78,14 @@ const server = http.createServer((req, res) => {
 });
 
 await new Promise((resolve) => server.listen(8090, "127.0.0.1", resolve));
+await new Promise((resolve) => subpathServer.listen(8091, "127.0.0.1", resolve));
 
 const browser = await chromium.launch({ headless: true });
 const out = {};
 
 for (const [key, testUrl] of [
   ["root_slash_with_base_root", "http://127.0.0.1:8090/"],
-  ["subpath_flutter_with_base_root", "http://127.0.0.1:8090/flutter/"],
+  ["subpath_flutter_with_base_root", "http://127.0.0.1:8091/flutter/"],
 ]) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
@@ -99,6 +117,7 @@ for (const [key, testUrl] of [
 
 await browser.close();
 server.close();
+subpathServer.close();
 
 fs.writeFileSync(path.join(OUT_DIR, "base-href-report.json"), JSON.stringify(out, null, 2));
 console.log("BASE_HREF_REPORT:", JSON.stringify(out));

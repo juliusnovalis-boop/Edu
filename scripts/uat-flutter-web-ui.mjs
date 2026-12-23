@@ -227,11 +227,11 @@ async function waitForLoadingGone(page, timeoutMs = 15000) {
   await page.waitForTimeout(450);
 }
 
-async function clickSemantic(page, label, { exact = false, role = null, timeoutMs = 10000 } = {}) {
+async function clickSemantic(page, label, { exact = false, role = null, maxX = null, timeoutMs = 10000 } = {}) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const found = await page.evaluate(
-      ({ target, isExact, reqRole }) => {
+      ({ target, isExact, reqRole, xLimit }) => {
         const want = target.toLowerCase();
         const nodes = Array.from(document.querySelectorAll("flt-semantics, [role], button, a"));
         let best = null;
@@ -239,6 +239,7 @@ async function clickSemantic(page, label, { exact = false, role = null, timeoutM
         for (const el of nodes) {
           const r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) continue;
+          if (xLimit !== null && r.left > xLimit) continue;
           const elRole = (el.getAttribute("role") || "").toLowerCase();
           if (reqRole && elRole !== reqRole.toLowerCase()) continue;
           const aria = (el.getAttribute("aria-label") || "").trim();
@@ -260,7 +261,7 @@ async function clickSemantic(page, label, { exact = false, role = null, timeoutM
         }
         return best;
       },
-      { target: label, isExact: exact, reqRole: role },
+      { target: label, isExact: exact, reqRole: role, xLimit: maxX },
     );
     if (found) {
       await page.mouse.click(found.x, found.y);
@@ -612,54 +613,137 @@ async function main() {
   });
 
   // ── B. NAVIGATION RÉELLE SUR LES 14 MODULES (+ modules complémentaires) ────
+  // Chaque module est cliqué dans la barre latérale réelle (`x < 240`).
+  // Comme Flutter Web 3.27 ne publie pas les `ListTile` du sidebar dans `flt-semantics`
+  // (prouvé par DOM_DIAG), on clique par coordonnées réelles après calibration sur B02.
   const modules = [
-    { id: "B01", menu: "Tableau de bord", heading: "Tableau de bord", shotName: "B01-dashboard" },
-    { id: "B02", menu: "Établissements", heading: "Établissements", shotName: null },
-    { id: "B03", menu: "Années scolaires", heading: "Années scolaires", shotName: null },
-    { id: "B04", menu: "Élèves", heading: "Élèves", shotName: "B04-students" },
-    { id: "B05", menu: "Parents", heading: "Parents", shotName: "B05-parents" },
-    { id: "B06", menu: "Enseignants", heading: "Enseignants", shotName: null },
-    { id: "B07", menu: "Classes", heading: "Classes", shotName: "B07-classes" },
-    { id: "B08", menu: "Matières", heading: "Matières", shotName: null },
-    { id: "B09", menu: "Emploi du temps", heading: "Emploi du temps", shotName: "B09-timetable" },
-    { id: "B10", menu: "Notes", heading: "Notes", shotName: null },
-    { id: "B11", menu: "Bulletins PDF", heading: "Bulletins", shotName: "B11-report-cards" },
-    { id: "B12", menu: "Présences", heading: "Présences", shotName: null },
-    { id: "B13", menu: "Paiements", heading: "Paiements", shotName: "B13-payments" },
-    { id: "B14", menu: "Pointage QR", heading: "Pointage QR", shotName: "B14-qr" },
-    { id: "B15", menu: "Documents", heading: "Documents", shotName: null },
-    { id: "B16", menu: "Notifications", heading: "Notifications", shotName: "B16-notifications" },
-    { id: "B17", menu: "Messagerie", heading: "Messages", shotName: "B17-messaging" },
-    { id: "B18", menu: "Bibliothèque", heading: "Bibliothèque", shotName: null },
-    { id: "B19", menu: "Audit", heading: "Audit", shotName: "B19-audit" },
+    { id: "B01", idx: 0, menu: "Tableau de bord", heading: "Tableau de bord", route: "#/dashboard", shotName: "B01-dashboard" },
+    { id: "B02", idx: 1, menu: "Établissements", heading: "Établissements", route: "#/establishments", shotName: null },
+    { id: "B03", idx: 2, menu: "Années scolaires", heading: "Années scolaires", route: "#/academic-years", shotName: null },
+    { id: "B04", idx: 3, menu: "Élèves", heading: "Élèves", route: "#/students", shotName: "B04-students" },
+    { id: "B05", idx: 4, menu: "Parents", heading: "Parents", route: "#/parents", shotName: "B05-parents" },
+    { id: "B06", idx: 5, menu: "Enseignants", heading: "Enseignants", route: "#/teachers", shotName: null },
+    { id: "B07", idx: 6, menu: "Classes", heading: "Classes", route: "#/classes", shotName: "B07-classes" },
+    { id: "B08", idx: 7, menu: "Matières", heading: "Matières", route: "#/subjects", shotName: null },
+    { id: "B09", idx: 8, menu: "Emploi du temps", heading: "Emploi du temps", route: "#/timetable", shotName: "B09-timetable" },
+    { id: "B10", idx: 9, menu: "Notes", heading: "Notes", route: "#/grades", shotName: null },
+    { id: "B11", idx: 10, menu: "Bulletins PDF", heading: "Bulletins", route: "#/report-cards", shotName: "B11-report-cards" },
+    { id: "B12", idx: 11, menu: "Présences", heading: "Présences", route: "#/attendance", shotName: null },
+    { id: "B13", idx: 12, menu: "Paiements", heading: "Paiements", route: "#/payments", shotName: "B13-payments" },
+    { id: "B14", idx: 13, menu: "Pointage QR", heading: "Pointage QR", route: "#/qr", shotName: "B14-qr" },
+    { id: "B15", idx: 14, menu: "Documents", heading: "Documents", route: "#/documents", shotName: null },
+    { id: "B16", idx: 15, menu: "Notifications", heading: "Notifications", route: "#/notifications", shotName: "B16-notifications" },
+    { id: "B17", idx: 16, menu: "Messagerie", heading: "Messages", route: "#/messaging", shotName: "B17-messaging" },
+    { id: "B18", idx: 17, menu: "Bibliothèque", heading: "Bibliothèque", route: "#/knowledge", shotName: null },
+    { id: "B19", idx: 18, menu: "Audit", heading: "Audit", route: "#/audit", shotName: "B19-audit" },
   ];
+
+  // Calibration dynamique des coordonnées du sidebar (M3 AppBar=56px, padding=12px, item ~44-52px)
+  let sidebarStep = 44; // fallback M3 dense ListTile(40) + Padding(4)
+  let sidebarStartY = 90; // centre estimé de l'item 0 ("Tableau de bord")
+
+  async function scrollSidebarTop() {
+    await page.mouse.move(120, 420);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.wheel(0, -1000);
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(150);
+  }
+
+  async function scrollSidebarBottom() {
+    await page.mouse.move(120, 420);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.wheel(0, 1000);
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(200);
+  }
+
+  async function clickSidebarByCoord(mod, targetIdx = mod.idx) {
+    // 1. Tente d'abord via la sémantique si présente dans le sidebar
+    try {
+      await clickSemantic(page, mod.menu, { exact: true, maxX: 250, timeoutMs: 700 });
+      return "semantics";
+    } catch { /* fallback coordonnées réelles */ }
+
+    // 2. Défile vers le haut ou le bas du sidebar selon l'index
+    const estY = sidebarStartY + targetIdx * sidebarStep;
+    if (estY <= 860) {
+      await scrollSidebarTop();
+      await page.mouse.click(120, estY);
+      await page.waitForTimeout(450);
+      if (await waitForSemanticText(page, mod.heading, 2500)) {
+        return `coord(${Math.round(estY)})`;
+      }
+      // Mini-balayage autour de la position estimée (uniquement si l'item a un décalage de quelques px)
+      for (const delta of [-12, 12, -24, 24, 36]) {
+        const yTry = estY + delta;
+        if (yTry < 64 || yTry > 890) continue;
+        await page.mouse.click(120, yTry);
+        await page.waitForTimeout(400);
+        if (await waitForSemanticText(page, mod.heading, 1800)) {
+          return `coord(${Math.round(yTry)})`;
+        }
+      }
+    } else {
+      await scrollSidebarBottom();
+      // Depuis le bas (y=888 = bas padding 12px du dernier item #18 "Audit")
+      const distFromBottom = (modules.length - 1) - targetIdx;
+      const yFromBot = 888 - (sidebarStep / 2) - distFromBottom * sidebarStep;
+      await page.mouse.click(120, yFromBot);
+      await page.waitForTimeout(450);
+      if (await waitForSemanticText(page, mod.heading, 2500)) {
+        return `coord_bot(${Math.round(yFromBot)})`;
+      }
+      for (const delta of [-16, 16, -32, 32]) {
+        const yTry = yFromBot + delta;
+        if (yTry < 64 || yTry > 890) continue;
+        await page.mouse.click(120, yTry);
+        await page.waitForTimeout(400);
+        if (await waitForSemanticText(page, mod.heading, 1800)) {
+          return `coord_bot(${Math.round(yTry)})`;
+        }
+      }
+    }
+
+    // 3. Ultime constatation : si la coordonnée n'a pas changé d'écran, échouer honnêtement
+    throw new Error(`Navigation sidebar échouée pour "${mod.menu}" (estY=${Math.round(estY)}, heading="${mod.heading}" non trouvé)`);
+  }
 
   for (const mod of modules) {
     await record(mod.id, "B-Navigation", `Navigation UI → ${mod.menu}`, async () => {
       const apiBefore = apiEvents.length;
-      await clickSemantic(page, mod.menu, { exact: true, timeoutMs: 2500 });
+      const navMethod = await clickSidebarByCoord(mod);
       await waitForLoadingGone(page, 12000);
       const ok = await waitForSemanticText(page, mod.heading, 10000);
-      if (!ok) throw new Error(`Titre "${mod.heading}" absent après clic menu "${mod.menu}"`);
+      if (!ok) throw new Error(`Titre "${mod.heading}" absent après clic sidebar "${mod.menu}"`);
       const rect = await page.evaluate(() => {
         const el = document.querySelector("flutter-view, flt-glass-pane, canvas");
         const r = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
         return { w: Math.round(r.width), h: Math.round(r.height) };
       });
       if (rect.w < 300 || rect.h < 300) throw new Error(`Zone de rendu invalide: ${rect.w}x${rect.h}`);
+      // Calibration fine dès que B02 ("Établissements") ou B03 ("Années scolaires") est atteint
+      if (mod.id === "B02" && navMethod.startsWith("coord(")) {
+        const hitY = Number(navMethod.match(/coord\((\d+)\)/)?.[1]);
+        if (hitY) {
+          sidebarStep = Math.max(40, Math.min(56, hitY - sidebarStartY));
+        }
+      }
       const newApis = apiEvents.slice(apiBefore);
       const apiErrs = newApis.filter((a) => a.status >= 500);
       if (apiErrs.length > 0) throw new Error(`HTTP 5xx observé: ${JSON.stringify(apiErrs)}`);
       if (mod.shotName) await shot(page, mod.shotName);
       const statusSummary = newApis.map((a) => `${a.status}:${a.path}`).join(",");
-      return `heading="${mod.heading}" canvas=${rect.w}x${rect.h} apis=[${statusSummary || "cache"}]`;
+      return `nav=${navMethod} heading="${mod.heading}" apis=[${statusSummary || "cache"}]`;
     });
   }
 
   // ── C. FORMULAIRES ET CRUD RÉEL (Classes : validation, annulation, création, suppression UI)
   const syntheticClassName = `UAT-UI-CLASSE-${Date.now().toString().slice(-6)}`;
   await record("C1-CRUD-CLASSES", "C-Forms-CRUD", "Classes : validation vide, annulation, dropdown, création, affichage et suppression UI", async () => {
-    await clickSemantic(page, "Classes", { exact: true, timeoutMs: 8000 });
+    await clickSidebarByCoord(modules[6]); // Classes
     await waitForLoadingGone(page, 10000);
 
     // 1. Ouverture formulaire
@@ -750,7 +834,7 @@ async function main() {
     if (!observedParentUserId) {
       throw new Error("Aucun parent_user_id observé passivement lors de l'ouverture du module Parents");
     }
-    await clickSemantic(page, "Messagerie", { exact: true, timeoutMs: 8000 });
+    await clickSidebarByCoord(modules[16]); // Messagerie
     await waitForLoadingGone(page, 10000);
     await clickSemantic(page, "Ajouter", { role: "button", timeoutMs: 8000 });
     if (!(await waitForSemanticText(page, "Ajouter — Messages", 6000))) {
@@ -818,7 +902,7 @@ async function main() {
 
   // ── F. RESPONSIVE (1440x900, 768x1024, 390x844) ────────────────────────────
   await record("F1-RESPONSIVE", "F-Responsive", "Responsive 1440x900, 768x1024, 390x844 + drawer mobile + dialogue Classes mobile", async () => {
-    await clickSemantic(page, "Tableau de bord", { exact: true, timeoutMs: 8000 });
+    await clickSidebarByCoord(modules[0]); // Tableau de bord
     await waitForLoadingGone(page, 10000);
 
     const resultsVp = [];
