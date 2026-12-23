@@ -6,6 +6,7 @@
 // - Aucun mot de passe codé en dur ni journalisé.
 // - Utilise les 4 comptes DEMO (EDU-GSSE-ADM, EDU-GSSE-PROF, EDU-GSSE-PAR, EDU-GSSE-ELV).
 // - Vérifie HTTP status, persistance réelle et contrôles RBAC / isolation côté serveur.
+// - Aucun compte SUPER_ADMIN créé ni utilisé.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,6 +17,12 @@ const PW_FILE = process.env.DEMO_PW_FILE || ".local/demo-credentials.json";
 const creds = JSON.parse(fs.readFileSync(PW_FILE, "utf8"));
 
 const results = [];
+const notices = [];
+function notice(msg) {
+  notices.push(msg);
+  console.log(`INFO: ${msg}`);
+}
+
 async function check(name, fn) {
   try {
     await fn();
@@ -159,9 +166,257 @@ async function main() {
     assert.ok(Array.isArray(a.json));
   });
 
+  // ── 2b. T09 — création réelle d'un élève DEMO (parcours officiel) ─────────
+  await check("T09 — create student", async () => {
+    const MATRICULE = "E2E-RECETTE-T09";
+    const EMAIL = "e2e.recette.t09@gsse.demo.edugabon.local";
+
+    // 1. Confirme que l'API générique interdit la création directe de fiche orpheline (403).
+    const directRes = await req("/api/data/students", {
+      method: "POST",
+      token: admin.token,
+      body: { first_name: "Orphelin", last_name: "Interdit", class_id: classId },
+    });
+    assert.equal(directRes.status, 403, `POST /api/data/students direct attendu 403, reçu ${directRes.status}`);
+
+    // 2. Recherche préalable pour garantir l'absence de doublon en cas de ré-exécution.
+    const beforeRes = await req("/api/data/students", { token: admin.token });
+    assert.equal(beforeRes.status, 200);
+    let existing = beforeRes.json.filter((s) => s.matricule === MATRICULE);
+    assert.ok(existing.length <= 1, `Doublon T09 déjà présent avant test (${existing.length})`);
+
+    let mode = "reused";
+    let createUserStatus = null;
+    let t09Student = existing[0] ?? null;
+    let t09UserId = t09Student?.user_id ?? null;
+
+    if (!t09Student) {
+      mode = "created";
+      // Parcours officiel : POST /api/auth/users crée atomiquement app_users + students liés.
+      const userRes = await req("/api/auth/users", {
+        method: "POST",
+        token: admin.token,
+        body: {
+          full_name: "Kévin E2E-Recette",
+          role: "STUDENT",
+          email: EMAIL,
+          school_id: "est-demo-lbv",
+        },
+      });
+      createUserStatus = userRes.status;
+      assert.equal(
+        userRes.status,
+        201,
+        `POST /api/auth/users attendu 201, reçu ${userRes.status}: ${JSON.stringify({ error: userRes.json?.error })}`,
+      );
+      // Ne jamais journaliser userRes.json.credentials.password.
+      assert.equal(userRes.json?.user?.role, "STUDENT");
+      assert.equal(userRes.json?.user?.school_id, "est-demo-lbv");
+      t09UserId = userRes.json?.user?.id;
+      assert.ok(t09UserId, "user.id manquant après POST /api/auth/users");
+
+      // Relit la fiche auto-créée dans GET /api/data/students via user_id.
+      const afterCreateRes = await req("/api/data/students", { token: admin.token });
+      assert.equal(afterCreateRes.status, 200);
+      t09Student = afterCreateRes.json.find((s) => s.user_id === t09UserId) ?? null;
+      assert.ok(t09Student, `Fiche élève liée introuvable pour user_id=${t09UserId}`);
+    }
+
+    // 3. Complète / confirme le rattachement classe + matricule via PUT /api/students/directory.
+    const updRes = await req("/api/students/directory", {
+      method: "PUT",
+      token: admin.token,
+      body: {
+        id: t09Student.id,
+        first_name: "Kévin",
+        last_name: "E2E-Recette",
+        gender: "M",
+        matricule: MATRICULE,
+        class_id: classId,
+        status: "actif",
+      },
+    });
+    assert.equal(updRes.status, 200, `PUT /api/students/directory attendu 200, reçu ${updRes.status}: ${JSON.stringify(updRes.json)}`);
+    assert.equal(updRes.json?.school_id, "est-demo-lbv");
+    assert.equal(updRes.json?.class_id, classId);
+
+    // 4. Contrôle anti-doublon : tenter de recréer une seconde fiche pour le même compte → 409 Conflict.
+    const dupRes = await req("/api/students/directory", {
+      method: "POST",
+      token: admin.token,
+      body: {
+        accountId: t09UserId,
+        first_name: "Doublon",
+        last_name: "Interdit",
+        class_id: classId,
+      },
+    });
+    assert.equal(dupRes.status, 409, `Anti-doublon POST /api/students/directory attendu 409, reçu ${dupRes.status}`);
+
+    // 5. Relecture GET finale + vérification d'unicité et d'isolation établissement.
+    const verifyRes = await req("/api/data/students", { token: admin.token });
+    assert.equal(verifyRes.status, 200);
+    const matches = verifyRes.json.filter((s) => s.matricule === MATRICULE);
+    assert.equal(matches.length, 1, `Attendu exactement 1 fiche ${MATRICULE}, trouvé ${matches.length}`);
+    const verified = matches[0];
+    assert.equal(verified.id, t09Student.id);
+    assert.equal(verified.user_id, t09UserId);
+    assert.equal(verified.school_id, "est-demo-lbv");
+    assert.equal(verified.class_id, classId);
+    assert.equal(verified.status, "actif");
+
+    // Vérifie qu'un compte STUDENT existant (EDU-GSSE-ELV) ne peut pas créer de fiche via /api/students/directory.
+    const stuDirRes = await req("/api/students/directory", {
+      method: "POST",
+      token: student.token,
+      body: { accountId: t09UserId, first_name: "Pirate", last_name: "Test" },
+    });
+    assert.equal(stuDirRes.status, 403, `STUDENT POST /api/students/directory attendu 403, reçu ${stuDirRes.status}`);
+
+    notice(
+      `T09 mode=${mode} directPost=${directRes.status} createUser=${createUserStatus ?? "skipped"} ` +
+        `studentId=${verified.id} userId=${t09UserId} schoolId=${verified.school_id} classId=${verified.class_id} ` +
+        `matricule=${MATRICULE} putStatus=${updRes.status} dupStatus=${dupRes.status} getCount=${matches.length} stuForbidden=${stuDirRes.status}`,
+    );
+  });
+
+  // ── 2c. T19 — messagerie réelle (/api/data/messages) ──────────────────────
+  await check("T19 — send and retrieve message", async () => {
+    const marker = `E2E-T19-${Date.now()}`;
+    const subject = `Convocation démo ${marker}`;
+    const bodyText = `Message synthétique ${marker} — accents : é è ê à ç œ.`;
+
+    // 1. Refuse les rôles non autorisés en émission (STUDENT et PARENT -> 403).
+    const parPost = await req("/api/data/messages", {
+      method: "POST",
+      token: parent.token,
+      body: { recipient_id: studentId, recipient_type: "student", subject: "Refus", body: "Refus parent" },
+    });
+    assert.equal(parPost.status, 403, `PARENT POST /api/data/messages attendu 403, reçu ${parPost.status}`);
+
+    const stuPost = await req("/api/data/messages", {
+      method: "POST",
+      token: student.token,
+      body: { recipient_id: parent.session.userId, recipient_type: "parent", subject: "Refus", body: "Refus élève" },
+    });
+    assert.equal(stuPost.status, 403, `STUDENT POST /api/data/messages attendu 403, reçu ${stuPost.status}`);
+
+    // 2. Confirme la validation stricte recipient_type en minuscules (PARENT majuscule -> 400).
+    const upperRes = await req("/api/data/messages", {
+      method: "POST",
+      token: admin.token,
+      body: { recipient_id: parent.session.userId, recipient_type: "PARENT", subject: "Majuscules", body: "Doit échouer 400" },
+    });
+    assert.equal(upperRes.status, 400, `recipient_type='PARENT' attendu 400, reçu ${upperRes.status}`);
+
+    // 3. Envoi réel ADMIN -> EDU-GSSE-PAR (tentative d'usurpation sender_name incluse).
+    const sendRes = await req("/api/data/messages", {
+      method: "POST",
+      token: admin.token,
+      body: {
+        recipient_id: parent.session.userId,
+        recipient_type: "parent",
+        subject,
+        body: bodyText,
+        sender_name: "USURPATEUR-TEST",
+      },
+    });
+    assert.equal(sendRes.status, 201, `POST /api/data/messages attendu 201, reçu ${sendRes.status}: ${JSON.stringify(sendRes.json)}`);
+    const msg = sendRes.json;
+    assert.ok(msg?.id, "id message manquant");
+    assert.equal(msg.recipient_id, parent.session.userId);
+    assert.equal(msg.recipient_type, "parent");
+    assert.equal(msg.school_id, "est-demo-lbv");
+    assert.equal(msg.subject, subject);
+    assert.equal(msg.body, bodyText);
+    assert.equal(msg.status, "unread");
+    assert.notEqual(msg.sender_name, "USURPATEUR-TEST", "sender_name doit être imposé côté serveur");
+    assert.ok(msg.created_at || msg.date, "date/created_at manquant");
+
+    try {
+      // 4. Relecture par le destinataire autorisé (PARENT).
+      const parGet = await req("/api/data/messages", { token: parent.token });
+      assert.equal(parGet.status, 200);
+      const foundByParent = parGet.json.find((m) => m.id === msg.id);
+      assert.ok(foundByParent, "PARENT destinataire ne retrouve pas le message envoyé");
+      assert.equal(foundByParent.body, bodyText);
+      assert.equal(foundByParent.sender_name, msg.sender_name);
+      assert.equal(foundByParent.school_id, "est-demo-lbv");
+
+      // 5. Isolation stricte : un autre acteur (STUDENT) ne voit PAS le message destiné au PARENT.
+      const stuGet = await req("/api/data/messages", { token: student.token });
+      assert.equal(stuGet.status, 200);
+      assert.equal(
+        stuGet.json.some((m) => m.id === msg.id),
+        false,
+        "STUDENT ne doit jamais voir un message adressé à un autre destinataire",
+      );
+
+      // 6. Relecture par l'ADMIN (persistance côté direction).
+      const admGet = await req("/api/data/messages", { token: admin.token });
+      assert.equal(admGet.status, 200);
+      assert.ok(admGet.json.some((m) => m.id === msg.id), "ADMIN ne retrouve pas le message persisté");
+
+      // 7. Accusé de réception par le destinataire (POST /api/communications/receipts).
+      const rcptRes = await req("/api/communications/receipts", {
+        method: "POST",
+        token: parent.token,
+        body: { message_id: msg.id },
+      });
+      assert.equal(rcptRes.status, 200, `receipts attendu 200, reçu ${rcptRes.status}`);
+      assert.equal(rcptRes.json?.ok, true);
+      assert.ok((rcptRes.json?.read_count ?? 0) >= 1, "read_count >= 1 attendu");
+
+      notice(
+        `T19 postStatus=${sendRes.status} msgId=${msg.id} senderOverride=${msg.sender_name !== "USURPATEUR-TEST"} ` +
+          `recipient=${parent.session.loginId} schoolId=${msg.school_id} parentVisible=true studentVisible=false ` +
+          `adminVisible=true upperRejected=${upperRes.status} parentPost=${parPost.status} studentPost=${stuPost.status} receipt=${rcptRes.status}`,
+      );
+    } finally {
+      // Nettoyage ciblé du seul message synthétique créé par ce test.
+      const delRes = await req(`/api/data/messages/${msg.id}`, {
+        method: "DELETE",
+        token: admin.token,
+      });
+      assert.equal(delRes.status, 200, `DELETE /api/data/messages/${msg.id} attendu 200, reçu ${delRes.status}`);
+      const afterDel = await req("/api/data/messages", { token: admin.token });
+      assert.equal(afterDel.status, 200);
+      assert.equal(afterDel.json.some((m) => m.id === msg.id), false, "Message synthétique encore présent après DELETE");
+    }
+  });
+
+  // ── 2d. T27 — refus effectif de modification des paramètres par ADMIN ─────
   await check("ADMIN refusé sur /api/settings (403 SUPER_ADMIN seul)", async () => {
     const s = await req("/api/settings", { token: admin.token });
     assert.equal(s.status, 403);
+  });
+
+  await check("T27 — ADMIN cannot PUT settings", async () => {
+    const payload = { provider: "ollama", model: "", length: "standard" };
+    const putAdm = await req("/api/settings", {
+      method: "PUT",
+      token: admin.token,
+      body: payload,
+    });
+    assert.equal(putAdm.status, 403, `ADMIN PUT /api/settings attendu 403, reçu ${putAdm.status}: ${JSON.stringify(putAdm.json)}`);
+
+    const putTch = await req("/api/settings", { method: "PUT", token: teacher.token, body: payload });
+    assert.equal(putTch.status, 403, `TEACHER PUT /api/settings attendu 403, reçu ${putTch.status}`);
+
+    const putPar = await req("/api/settings", { method: "PUT", token: parent.token, body: payload });
+    assert.equal(putPar.status, 403, `PARENT PUT /api/settings attendu 403, reçu ${putPar.status}`);
+
+    const putStu = await req("/api/settings", { method: "PUT", token: student.token, body: payload });
+    assert.equal(putStu.status, 403, `STUDENT PUT /api/settings attendu 403, reçu ${putStu.status}`);
+
+    // Vérifie aussi la route annexe SUPER_ADMIN /api/ai/catalog.
+    const catAdm = await req("/api/ai/catalog", { token: admin.token });
+    assert.equal(catAdm.status, 403, `ADMIN GET /api/ai/catalog attendu 403, reçu ${catAdm.status}`);
+
+    notice(
+      `T27 payload=${JSON.stringify(payload)} adminPut=${putAdm.status} teacherPut=${putTch.status} ` +
+        `parentPut=${putPar.status} studentPut=${putStu.status} adminCatalog=${catAdm.status}`,
+    );
   });
 
   await check("ADMIN crée/lit présence, paiement, document, annonce, événement", async () => {
@@ -268,8 +523,12 @@ async function main() {
     assert.equal(me.status, 401);
   });
 
+  for (const n of notices) {
+    console.log(`::notice::${n}`);
+  }
   const failed = results.filter((r) => !r.ok);
   console.log(`\n=== RÉSUMÉ E2E : ${results.length - failed.length}/${results.length} PASS ===`);
+  console.log(`::notice::E2E_SUMMARY=${results.length - failed.length}/${results.length} PASS`);
   if (failed.length > 0) {
     for (const f of failed) {
       console.log(`::error::E2E FAIL: ${f.name} -> ${f.error}`);
