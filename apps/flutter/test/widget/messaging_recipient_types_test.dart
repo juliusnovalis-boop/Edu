@@ -62,6 +62,11 @@ void main() {
   });
 
   testWidgets('T19-FLUTTER-01 : le formulaire affiche Élève/Parent/Enseignant sans ADMIN et sérialise en minuscules', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final adminUser = SessionUser.fromJson(const {
       'userId': 'demo-usr-adm',
       'loginId': 'EDU-GSSE-ADM',
@@ -94,20 +99,31 @@ void main() {
     };
 
     for (final entry in cases.entries) {
-      await tester.tap(find.text('Ajouter'));
+      final addButton = find.text('Ajouter');
+      await tester.ensureVisible(addButton);
+      await tester.tap(addButton);
       await tester.pumpAndSettle();
+
+      // Vérifie que les valeurs internes du Dropdown sont exactement student/parent/teacher (sans ADMIN).
+      final dropdownFinder = find.byType(DropdownButton<String>);
+      expect(dropdownFinder, findsOneWidget);
+      final dropdown = tester.widget<DropdownButton<String>>(dropdownFinder);
+      final rawValues = (dropdown.items ?? const <DropdownMenuItem<String>>[])
+          .map((item) => item.value)
+          .toList();
+      expect(rawValues, ['student', 'parent', 'teacher']);
+      expect(rawValues.contains('ADMIN'), isFalse);
 
       // Remplit les champs obligatoires.
       await tester.enterText(find.widgetWithText(TextFormField, 'ID destinataire'), 'dest-1');
       await tester.enterText(find.widgetWithText(TextFormField, 'Objet'), 'Objet test');
       await tester.enterText(find.widgetWithText(TextFormField, 'Message'), 'Contenu test');
 
-      // Ouvre le sélecteur Type de destinataire et vérifie les 3 libellés + absence de ADMIN.
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      // Ouvre le sélecteur et sélectionne le libellé français.
+      await tester.tap(dropdownFinder);
       await tester.pumpAndSettle();
 
       expect(find.text('ADMIN'), findsNothing);
-      expect(find.text('Admin'), findsNothing);
       expect(find.text('STUDENT'), findsNothing);
       expect(find.text('PARENT'), findsNothing);
       expect(find.text('TEACHER'), findsNothing);
@@ -115,7 +131,8 @@ void main() {
       expect(find.text('Parent'), findsWidgets);
       expect(find.text('Enseignant'), findsWidgets);
 
-      await tester.tap(find.text(entry.key).last);
+      final option = find.text(entry.key).last;
+      await tester.tap(option);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Créer'));
