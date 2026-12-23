@@ -204,10 +204,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(OutlinedButton, 'Élèves'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'Pointage QR (HID)'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'Emploi du temps'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, 'Notes'), findsOneWidget);
+      final quickCard = find.ancestor(
+        of: find.text('Accès rapide'),
+        matching: find.byType(Card),
+      );
+      expect(find.descendant(of: quickCard, matching: find.text('Élèves')), findsNothing);
+      expect(find.descendant(of: quickCard, matching: find.text('Pointage QR (HID)')), findsNothing);
+      expect(find.descendant(of: quickCard, matching: find.text('Emploi du temps')), findsOneWidget);
+      expect(find.descendant(of: quickCard, matching: find.text('Notes')), findsOneWidget);
     });
   });
 

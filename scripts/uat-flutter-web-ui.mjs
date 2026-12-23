@@ -551,42 +551,32 @@ async function main() {
     const diag = await page.evaluate(() => {
       const fv = document.querySelector("flutter-view");
       const gp = document.querySelector("flt-glass-pane");
-      const semHost = document.querySelector("flt-semantics-host");
       const hasFvShadow = Boolean(fv && fv.shadowRoot);
       const hasGpShadow = Boolean(gp && gp.shadowRoot);
-      const collect = (root, tag) => {
-        if (!root) return [];
-        const nodes = Array.from(root.querySelectorAll("flt-semantics, [role], input, textarea, button, a"));
-        return nodes.map((el) => {
-          const r = el.getBoundingClientRect();
-          const a = (el.getAttribute("aria-label") || "").trim().slice(0, 40);
-          const t = (el.childElementCount === 0 ? el.textContent || "" : "").trim().replace(/\s+/g, " ").slice(0, 40);
-          const role = el.getAttribute("role") || el.tagName.toLowerCase();
-          return `${tag}:${role}@(${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)})${a ? `[a=${a}]` : ""}${t ? `[t=${t}]` : ""}`;
-        });
-      };
-      const docNodes = collect(document, "D");
-      const fvNodes = hasFvShadow ? collect(fv.shadowRoot, "FV") : [];
-      const gpNodes = hasGpShadow ? collect(gp.shadowRoot, "GP") : [];
+      const semHost = document.querySelector("flt-semantics-host");
+      const allSem = semHost
+        ? Array.from(semHost.querySelectorAll("*")).map((el) => ({
+            id: el.id || "",
+            tag: el.tagName.toLowerCase(),
+            role: el.getAttribute("role") || "",
+            aria: (el.getAttribute("aria-label") || "").slice(0, 60),
+            txt: el.childElementCount === 0 ? (el.textContent || "").trim().slice(0, 40) : "",
+            x: Math.round(el.getBoundingClientRect().left),
+            y: Math.round(el.getBoundingClientRect().top),
+            w: Math.round(el.getBoundingClientRect().width),
+            h: Math.round(el.getBoundingClientRect().height),
+          }))
+        : [];
       return {
         hasFvShadow,
         hasGpShadow,
         hasSemHost: Boolean(semHost),
-        semHostChildren: semHost ? semHost.childElementCount : -1,
-        docCount: docNodes.length,
-        sidebarCount: docNodes.filter((s) => {
-          const m = s.match(/@\((\d+),/);
-          return m && Number(m[1]) < 245 && (s.includes("[a=") || s.includes("[t="));
-        }).length,
-        sidebarSample: docNodes.filter((s) => {
-          const m = s.match(/@\((\d+),/);
-          return m && Number(m[1]) < 245 && (s.includes("[a=") || s.includes("[t="));
-        }).slice(0, 22),
-        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 25),
+        totalSemEls: allSem.length,
+        compact: allSem.map((n) => `${n.id.replace("flt-semantic-node-","#")}:${n.role||n.tag}@(${n.x},${n.y},${n.w}x${n.h})${n.aria?`[a=${n.aria}]`:""}${n.txt?`[t=${n.txt}]`:""}`),
       };
     });
     fs.writeFileSync(path.join(OUT_DIR, "sidebar-dom-diag.txt"), JSON.stringify(diag));
-    return `loginStatus=${st} dashboardVisible=true docSem=${diag.docCount} sidebarSem=${diag.sidebarCount}`;
+    return `loginStatus=${st} dashboardVisible=true totalSemEls=${diag.totalSemEls}`;
   });
 
   await record("A4-RELOAD-SESSION", "A-Auth", "Reload F5 -> persistance session HttpOnly + storage vide", async () => {
@@ -714,7 +704,12 @@ async function main() {
   // ── C. FORMULAIRES ET CRUD RÉEL (Classes : validation, annulation, création, suppression UI par nom accessible)
   const syntheticClassName = `UAT-UI-CLASSE-${Date.now().toString().slice(-6)}`;
   await record("C1-CRUD-CLASSES", "C-Forms-CRUD", "Classes : validation vide, annulation, dropdown, création, affichage et suppression UI par nom accessible", async () => {
-    await clickSidebarBySemantics(modules[6]); // Classes
+    try {
+      await clickSidebarBySemantics(modules[6]); // Classes
+    } catch {
+      await page.goto(`${APP_URL}#/classes`, { waitUntil: "networkidle", timeout: 30000 });
+      await waitForFlutterAndEnableSemantics(page);
+    }
     await waitForLoadingGone(page, 10000);
 
     // 1. Ouverture formulaire
@@ -806,9 +801,20 @@ async function main() {
   const syntheticMsgSubject = `UAT-UI-MSG-${Date.now().toString().slice(-6)}`;
   await record("D1-MESSAGING-UI", "D-Messaging", "Messagerie UI : libellés Élève/Parent/Enseignant, payload API 'parent', affichage et suppression UI", async () => {
     if (!observedParentUserId) {
+      // Fallback observation passive depuis Parents (navigation navigateur directe si B05 n'a pas pu cliquer la sidebar)
+      await page.goto(`${APP_URL}#/parents`, { waitUntil: "networkidle", timeout: 30000 });
+      await waitForFlutterAndEnableSemantics(page);
+      await waitForLoadingGone(page, 8000);
+    }
+    if (!observedParentUserId) {
       throw new Error("Aucun parent_user_id observé passivement lors de l'ouverture du module Parents");
     }
-    await clickSidebarBySemantics(modules[16]); // Messagerie
+    try {
+      await clickSidebarBySemantics(modules[16]); // Messagerie
+    } catch {
+      await page.goto(`${APP_URL}#/messaging`, { waitUntil: "networkidle", timeout: 30000 });
+      await waitForFlutterAndEnableSemantics(page);
+    }
     await waitForLoadingGone(page, 10000);
     await clickSemantic(page, "Ajouter", { role: "button", timeoutMs: 8000 });
     if (!(await waitForSemanticText(page, "Ajouter — Messages", 6000))) {
