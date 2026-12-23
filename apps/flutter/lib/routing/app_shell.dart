@@ -126,51 +126,57 @@ class _SidebarList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Navigation principale',
       container: true,
       explicitChildNodes: true,
-      child: ListView.builder(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        itemCount: items.length,
-        itemBuilder: (context, index) {
-          final item = items[index];
-          final active = location == item.route || location.startsWith('${item.route}/');
-          void handleTap() {
-            if (closeDrawer) Navigator.of(context).pop();
-            context.go(item.route);
-          }
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in items) ...[
+              Builder(
+                builder: (context) {
+                  final active = location == item.route || location.startsWith('${item.route}/');
+                  void handleTap() {
+                    if (closeDrawer) Navigator.of(context).pop();
+                    context.go(item.route);
+                  }
 
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Semantics(
-              container: true,
-              button: true,
-              selected: active,
-              label: item.label,
-              excludeSemantics: true,
-              onTap: handleTap,
-              child: ListTile(
-                dense: true,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                tileColor: active ? EduGabonColors.yellow : Colors.transparent,
-                leading: Icon(
-                  item.icon,
-                  size: 20,
-                  color: active ? EduGabonColors.ink : EduGabonColors.ivory,
-                ),
-                title: Text(
-                  item.label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    color: active ? EduGabonColors.ink : EduGabonColors.ivory,
-                  ),
-                ),
-                onTap: handleTap,
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      selected: active,
+                      label: item.label,
+                      excludeSemantics: true,
+                      onTap: handleTap,
+                      child: ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        tileColor: active ? EduGabonColors.yellow : Colors.transparent,
+                        leading: Icon(
+                          item.icon,
+                          size: 20,
+                          color: active ? EduGabonColors.ink : EduGabonColors.ivory,
+                        ),
+                        title: Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                            color: active ? EduGabonColors.ink : EduGabonColors.ivory,
+                          ),
+                        ),
+                        onTap: handleTap,
+                      ),
+                    ),
+                  );
+                },
               ),
-            ),
-          );
-        },
+            ],
+          ],
+        ),
       ),
     );
   }

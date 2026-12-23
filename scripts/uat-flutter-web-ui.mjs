@@ -582,7 +582,7 @@ async function main() {
           const m = s.match(/@\((\d+),/);
           return m && Number(m[1]) < 245 && (s.includes("[a=") || s.includes("[t="));
         }).slice(0, 22),
-        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 20),
+        sampleDoc: docNodes.filter((s) => s.includes("[a=") || s.includes("[t=")).slice(0, 25),
       };
     });
     fs.writeFileSync(path.join(OUT_DIR, "sidebar-dom-diag.txt"), JSON.stringify(diag));

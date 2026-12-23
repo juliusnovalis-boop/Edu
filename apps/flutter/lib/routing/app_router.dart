@@ -61,17 +61,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const LoginPage(),
       ),
       ShellRoute(
-        builder: (context, state, child) {
-          final auth = ref.read(authControllerProvider);
-          if (auth.status == AuthStatus.initializing) {
-            return const EduLoadingView(message: 'Vérification de la session...');
-          }
-          // Empêche toute instanciation d'écran protégé (ex. DashboardPage) sans session active.
-          if (!auth.isAuthenticated) {
-            return const SizedBox.shrink();
-          }
-          return AppShell(location: state.uri.path, child: child);
-        },
+        builder: (context, state, child) => _AuthShell(
+          location: state.uri.path,
+          child: child,
+        ),
         routes: [
           GoRoute(path: '/dashboard', builder: (_, __) => const DashboardPage()),
           GoRoute(path: '/establishments', builder: (_, __) => const EstablishmentsPage()),
@@ -105,3 +98,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   return router;
 });
+
+/// Wrapper réactif qui empêche toute instanciation d'écran protégé sans session active
+/// tout en garantissant la transition immédiate `initializing -> authenticated`
+/// (reload F5) sans jamais recréer `GoRouter`.
+class _AuthShell extends ConsumerWidget {
+  const _AuthShell({
+    required this.location,
+    required this.child,
+  });
+
+  final String location;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(authControllerProvider.select((a) => a.status));
+    if (status == AuthStatus.initializing) {
+      return const EduLoadingView(message: 'Vérification de la session...');
+    }
+    if (status != AuthStatus.authenticated) {
+      return const SizedBox.shrink();
+    }
+    return AppShell(location: location, child: child);
+  }
+}
