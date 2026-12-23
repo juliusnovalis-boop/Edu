@@ -107,118 +107,17 @@ class _GenericCrudPageState extends ConsumerState<GenericCrudPage> {
   }
 
   Future<void> _openEditor([Map<String, dynamic>? existing]) async {
-    final formKey = GlobalKey<FormState>();
-    final controllers = <String, TextEditingController>{};
-    final selectedOptions = <String, String>{};
-
-    for (final f in widget.fields) {
-      final raw = existing != null ? (existing[f.key] ?? '').toString() : f.initialValue;
-      if (f.options != null && f.options!.isNotEmpty) {
-        selectedOptions[f.key] = f.options!.contains(raw) ? raw : f.options!.first;
-      } else {
-        controllers[f.key] = TextEditingController(text: raw);
-      }
-    }
-
-    final saved = await showDialog<bool>(
+    final payload = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Ajouter — ${widget.title}' : 'Modifier — ${widget.title}'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final f in widget.fields) ...[
-                      if (f.options != null && f.options!.isNotEmpty)
-                        DropdownButtonFormField<String>(
-                          value: selectedOptions[f.key],
-                          decoration: InputDecoration(labelText: f.label),
-                          items: [
-                            for (final opt in f.options!)
-                              DropdownMenuItem(
-                                value: opt,
-                                child: Text(f.optionLabels?[opt] ?? opt),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              setDialogState(() => selectedOptions[f.key] = v);
-                            }
-                          },
-                        )
-                      else
-                        TextFormField(
-                          controller: controllers[f.key],
-                          keyboardType: f.isNumber
-                              ? const TextInputType.numberWithOptions(decimal: true)
-                              : TextInputType.text,
-                          decoration: InputDecoration(
-                            labelText: f.label,
-                            hintText: f.hint,
-                          ),
-                          validator: (v) {
-                            if (f.required && (v == null || v.trim().isEmpty)) {
-                              return 'Champ requis';
-                            }
-                            if (f.isNumber && v != null && v.trim().isNotEmpty) {
-                              if (double.tryParse(v.trim().replaceAll(',', '.')) == null) {
-                                return 'Nombre invalide';
-                              }
-                            }
-                            return null;
-                          },
-                        ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (formKey.currentState?.validate() ?? false) {
-                  Navigator.pop(ctx, true);
-                }
-              },
-              child: Text(existing == null ? 'Créer' : 'Enregistrer'),
-            ),
-          ],
-        ),
+      builder: (ctx) => _GenericCrudEditorDialog(
+        title: existing == null ? 'Ajouter — ${widget.title}' : 'Modifier — ${widget.title}',
+        confirmLabel: existing == null ? 'Créer' : 'Enregistrer',
+        fields: widget.fields,
+        existing: existing,
       ),
     );
 
-    final payload = <String, dynamic>{};
-    if (saved == true) {
-      for (final f in widget.fields) {
-        if (f.options != null && f.options!.isNotEmpty) {
-          payload[f.key] = selectedOptions[f.key];
-        } else {
-          final txt = controllers[f.key]!.text.trim();
-          if (f.isNumber && txt.isNotEmpty) {
-            payload[f.key] = double.parse(txt.replaceAll(',', '.'));
-          } else {
-            payload[f.key] = txt.isEmpty ? null : txt;
-          }
-        }
-      }
-    }
-
-    for (final c in controllers.values) {
-      c.dispose();
-    }
-
-    if (saved != true || !mounted) return;
+    if (payload == null || !mounted) return;
 
     try {
       final repo = ref.read(genericDataRepoProvider);
@@ -394,6 +293,142 @@ class _GenericCrudPageState extends ConsumerState<GenericCrudPage> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _GenericCrudEditorDialog extends StatefulWidget {
+  const _GenericCrudEditorDialog({
+    required this.title,
+    required this.confirmLabel,
+    required this.fields,
+    this.existing,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final List<CrudFieldSpec> fields;
+  final Map<String, dynamic>? existing;
+
+  @override
+  State<_GenericCrudEditorDialog> createState() => _GenericCrudEditorDialogState();
+}
+
+class _GenericCrudEditorDialogState extends State<_GenericCrudEditorDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final Map<String, TextEditingController> _controllers = <String, TextEditingController>{};
+  final Map<String, String> _selectedOptions = <String, String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    for (final f in widget.fields) {
+      final raw = widget.existing != null
+          ? (widget.existing![f.key] ?? '').toString()
+          : f.initialValue;
+      if (f.options != null && f.options!.isNotEmpty) {
+        _selectedOptions[f.key] = f.options!.contains(raw) ? raw : f.options!.first;
+      } else {
+        _controllers[f.key] = TextEditingController(text: raw);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final payload = <String, dynamic>{};
+    for (final f in widget.fields) {
+      if (f.options != null && f.options!.isNotEmpty) {
+        payload[f.key] = _selectedOptions[f.key];
+      } else {
+        final txt = _controllers[f.key]!.text.trim();
+        if (f.isNumber && txt.isNotEmpty) {
+          payload[f.key] = double.parse(txt.replaceAll(',', '.'));
+        } else {
+          payload[f.key] = txt.isEmpty ? null : txt;
+        }
+      }
+    }
+    Navigator.pop(context, payload);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final f in widget.fields) ...[
+                  if (f.options != null && f.options!.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: _selectedOptions[f.key],
+                      decoration: InputDecoration(labelText: f.label),
+                      items: [
+                        for (final opt in f.options!)
+                          DropdownMenuItem(
+                            value: opt,
+                            child: Text(f.optionLabels?[opt] ?? opt),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _selectedOptions[f.key] = v);
+                        }
+                      },
+                    )
+                  else
+                    TextFormField(
+                      controller: _controllers[f.key],
+                      keyboardType: f.isNumber
+                          ? const TextInputType.numberWithOptions(decimal: true)
+                          : TextInputType.text,
+                      decoration: InputDecoration(
+                        labelText: f.label,
+                        hintText: f.hint,
+                      ),
+                      validator: (v) {
+                        if (f.required && (v == null || v.trim().isEmpty)) {
+                          return 'Champ requis';
+                        }
+                        if (f.isNumber && v != null && v.trim().isNotEmpty) {
+                          if (double.tryParse(v.trim().replaceAll(',', '.')) == null) {
+                            return 'Nombre invalide';
+                          }
+                        }
+                        return null;
+                      },
+                    ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        ElevatedButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }
