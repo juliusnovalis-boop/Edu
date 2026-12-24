@@ -104,7 +104,6 @@ export default function SettingsPage() {
   const [savingPwd, setSavingPwd] = useState(false);
 
   const isSuperAdmin = session?.isSuperAdmin ?? false;
-  const isAdmin = session?.isAdmin ?? false;
 
   useEffect(() => {
     if (canAnalyzeAi) {
@@ -118,8 +117,8 @@ export default function SettingsPage() {
       setAiLabel(null);
       setAiLoading(false);
     }
-    // Catalogue IA réel : réservé aux administrateurs (AUDIT_READ + ADMIN/SUPER_ADMIN).
-    if (canReadAudit && isAdmin) {
+    // Catalogue IA global (état fournisseurs/crédits) : réservé au SUPER_ADMIN.
+    if (canReadAudit && isSuperAdmin) {
       authedFetch("/api/ai/catalog")
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { providers?: CatalogSection[] } | null) => setCatalog(d?.providers ?? null))
@@ -148,7 +147,7 @@ export default function SettingsPage() {
       setAyLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canAnalyzeAi, canReadAudit, isAdmin, canConfigureAi, canReadYear]);
+  }, [canAnalyzeAi, canReadAudit, isSuperAdmin, canConfigureAi, canReadYear]);
 
   function resolveProvider(p: AiProviderChoice): string {
     if (p === "auto") return aiLabel ? (aiLabel.includes("Gemini") ? "gemini" : "huggingface") : "local";
@@ -533,7 +532,7 @@ export default function SettingsPage() {
       )}
 
       {can("audit.read") && <AiUsageCard />}
-      {can("audit.read") && <AiProviderCatalogCard />}
+      {session?.role === "SUPER_ADMIN" && <AiProviderCatalogCard />}
 
       {session?.role === "SUPER_ADMIN" && <AiHealthCard />}
 

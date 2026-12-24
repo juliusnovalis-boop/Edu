@@ -3,6 +3,7 @@ import { detectAiProvider, aiProviderLabel } from "@/lib/server/ai";
 import { aiGuard } from "@/lib/server/ai-guard";
 import { PERMISSIONS } from "@/lib/server/rbac";
 import { aiGateway, AiGatewayError } from "@/lib/server/ai-gateway";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
       throw gwErr;
     }
   } catch (error) {
-    console.error("[transcribe] erreur :", error);
+    logSafeError("transcribe", error);
     return NextResponse.json({ error: "Erreur interne du service de transcription." }, { status: 500 });
   }
 }

@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import {
   PRODUCTION_ORIGIN,
   isAllowedOrigin,
+  parseAllowedOrigins,
   ipFromForwarded,
 } from "../src/lib/server/security/policy.ts";
 import {
@@ -99,6 +100,21 @@ test("CORS: previews Vercel autorisées en dev uniquement", () => {
   assert.equal(isAllowedOrigin("https://edu-sync-pro-abc123.vercel.app", false), false);
   // protocole http non accepté
   assert.equal(isAllowedOrigin("http://x.vercel.app", true), false);
+});
+
+test("CORS: allowlist explicite CORS_ALLOWED_ORIGINS (refuse jokers et schémas invalides)", () => {
+  const parsed = parseAllowedOrigins("https://demo.edugabon.local, *, https://*.evil.com, ftp://x.com, http://localhost:8080/sub");
+  assert.deepEqual(parsed, ["https://demo.edugabon.local", "http://localhost:8080"]);
+  assert.equal(isAllowedOrigin("https://demo.edugabon.local", false, parsed), true);
+  assert.equal(isAllowedOrigin("https://other.example.com", false, parsed), false);
+  assert.equal(isAllowedOrigin("*", false, parsed), false);
+});
+
+test("Intégrité P0: knowledge POST refuse de simuler un succès et ScannerPage garde la caméra en pause", () => {
+  const knowledge = read("src", "app", "api", "knowledge", "route.ts");
+  assert.doesNotMatch(knowledge, /Table non disponible, simulation/, "aucun faux succès simulé dans POST /api/knowledge");
+  const scanner = read("src", "spa", "pages", "ScannerPage.tsx");
+  assert.match(scanner, /const CAMERA_SCANNER_PAUSED = true;/, "caméra QR désactivée dans ScannerPage");
 });
 
 /* ===================== PENTEST — Extraction IP cliente ================= */
@@ -577,7 +593,7 @@ test("LOT2 ANO-09 : politique mot de passe 8-128, route self-service & confirmat
   assert.doesNotMatch(settings, /pwd\.length < 6 \|\| pwd\.length > 32/, "ancien contrôle 6-32 supprimé");
   assert.match(settings, /\/api\/seed\?reset=1&confirm=RESET_DEMO/, "confirm=RESET_DEMO envoyé après confirmation");
   assert.match(settings, /if \(canConfigureAi\)/, "fetch /api/settings protégé par permission");
-  assert.match(settings, /if \(canReadAudit && isAdmin\)/, "fetch /api/ai/catalog protégé par rôle/permission");
+  assert.match(settings, /if \(canReadAudit && isSuperAdmin\)/, "fetch /api/ai/catalog réservé au SUPER_ADMIN");
 
   const pwdRoute = read("src/app/api/auth/password/route.ts");
   assert.match(pwdRoute, /verifyPassword\(current/, "vérification du mot de passe actuel");
@@ -777,7 +793,7 @@ test("LOT5 ANO-22 résiduel : les 13 routes API ne retournent plus (error as Err
       /NextResponse\.json\([^)]*\(error as Error\)\.message/,
       `${r} ne doit pas exposer (error as Error).message`,
     );
-    assert.match(src, /console\.error\(/, `${r} doit journaliser l'erreur côté serveur`);
+    assert.match(src, /console\.error\(|logSafeError\(/, `${r} doit journaliser l'erreur côté serveur`);
   }
 });
 
@@ -879,5 +895,133 @@ test("LOT6A EstablishmentsPage : gère isError, bouton Réessayer et état vide 
   assert.match(est, /Aucune province enregistrée/, "état vide distingué de la panne API");
 });
 
+test("ANO-PF-04 : core/status utilise un singleton mis en cache sans fuite interne", () => {
+  const status = read("src/app/api/core/status/route.ts");
+  assert.match(status, /let kernelPromise:\s*Promise<Kernel> \| null = null;/, "promesse singleton déclarée");
+  assert.match(status, /getBootedKernel\(\)/, "GET réutilise getBootedKernel()");
+  assert.match(status, /kernelPromise = null;/, "réinitialisation en cas d'échec transitoire de boot");
+  assert.match(status, /"Cache-Control":\s*"no-store"/, "Cache-Control no-store conservé");
+});
+
+test("ANO-PF-05 : csrfOk durci sur Origin null/invalide, Sec-Fetch-Site et Referer", () => {
+  const auth = read("src/lib/server/auth.ts");
+  const start = auth.indexOf("export function csrfOk(");
+  assert.ok(start !== -1, "csrfOk exporté");
+  const body = auth.slice(start, start + 1500);
+  assert.match(body, /trimmed === "null"\) return false/, "Origin: null refusé");
+  assert.match(body, /catch\s*\{\s*return false;/, "URL Origin/Referer invalide refusée");
+  assert.match(body, /secFetchSite === "cross-site"\) return false/, "Sec-Fetch-Site: cross-site refusé");
+  assert.match(body, /const referer = req\.headers\.get\("referer"\)/, "Referer vérifié quand Origin absent");
+  assert.match(body, /secFetchSite === "same-site"\) return false/, "Sec-Fetch-Site: same-site sans Origin/Referer refusé");
+});
+
+test("ANO-PF-06 : DashboardAtlas distingue chargement, erreur et données vides", () => {
+  const dash = read("src/spa/pages/DashboardAtlas.tsx");
+  assert.match(dash, /hasDataError/, "détection globale d'erreur sur les sources du tableau de bord");
+  assert.match(dash, /loading=\{attendance\.isLoading\} error=\{attendance\.isError\}/, "KPI présence différencie chargement/erreur");
+  assert.match(dash, /loading=\{grades\.isLoading\} error=\{grades\.isError\}/, "KPI notes différencie chargement/erreur");
+  assert.match(dash, /payments\.isLoading/, "carte recettes différencie chargement");
+  assert.match(dash, /payments\.isError/, "carte recettes différencie erreur");
+  assert.match(dash, /students\.isError/, "liste meilleurs élèves différencie erreur");
+  assert.match(dash, /role="alert"/, "bandeau d'alerte accessible si une source échoue");
+});
+
+test("ANO-PF-07 : /api/ai/catalog strictement réservé au SUPER_ADMIN", () => {
+  const route = read("src/app/api/ai/catalog/route.ts");
+  assert.match(route, /if \(guard\.ctx\.role !== "SUPER_ADMIN"\)/, "route catalogue limitée à SUPER_ADMIN");
+  assert.doesNotMatch(route, /\["ADMIN",\s*"SUPER_ADMIN"\]\.includes/, "ADMIN retiré du catalogue global");
+  const settings = read("src/spa/pages/SettingsPage.tsx");
+  assert.match(settings, /session\?\.role === "SUPER_ADMIN" && <AiProviderCatalogCard \/>/, "carte catalogue masquée hors SUPER_ADMIN");
+  const card = read("src/spa/components/AiProviderCatalogCard.tsx");
+  assert.match(card, /session\?\.role === "SUPER_ADMIN" && can\("audit\.read"\)/, "composant catalogue doublement gardé");
+});
+
+test("ANO-PF-08 : routes IA utilisent logSafeError (aucun message/secret brut dans les logs)", () => {
+  const safeLog = read("src/lib/server/security/safe-log.ts");
+  assert.match(safeLog, /export function logSafeError/, "helper logSafeError présent");
+  assert.doesNotMatch(safeLog, /error\.message|error\.stack/, "aucun message ni stack brut journalisé");
+  for (const file of [
+    "src/app/api/ai/catalog/route.ts",
+    "src/app/api/ai/audit/route.ts",
+    "src/app/api/ai/health/route.ts",
+    "src/app/api/ai/route.ts",
+    "src/app/api/ai/usage/route.ts",
+    "src/app/api/ocr/route.ts",
+    "src/app/api/transcribe/route.ts",
+    "src/app/api/tools/[tool]/route.ts",
+  ]) {
+    const src = read(file);
+    assert.match(src, /logSafeError\(/, `${file} : utilise logSafeError`);
+    assert.doesNotMatch(src, /console\.error\(/, `${file} : plus de console.error brut`);
+  }
+});
+
+test("ANO-PF-02/03 : script check-migrations.mjs présent et strictement lecture seule", () => {
+  const script = read("scripts/check-migrations.mjs");
+  assert.match(script, /MISSING_DRIZZLE_JOURNAL/, "détecte l'absence de _journal.json");
+  assert.match(script, /SCHEMA_SQL_CONSTRAINT_DRIFT/, "détecte la dérive des contraintes schema.ts vs SQL");
+  const dbSection = script.slice(script.indexOf("async function runDbReadOnlyChecks()"));
+  assert.ok(dbSection.length > 0, "section runDbReadOnlyChecks présente");
+  assert.doesNotMatch(dbSection, /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE)\s+/i, "aucune écriture SQL dans runDbReadOnlyChecks");
+});
+
+test("Migration 0003 : public.students strict et demo.students gardé par to_regclass", () => {
+  const m3 = read("drizzle/0003_students_user_id.sql");
+  assert.match(m3, /ALTER TABLE "public"\."students" ADD COLUMN IF NOT EXISTS "user_id" text;/, "public.students exigé explicitement");
+  assert.match(m3, /to_regclass\('demo\.students'\) IS NOT NULL/, "demo.students protégé par to_regclass()");
+  assert.doesNotMatch(m3, /^\s*ALTER TABLE "demo"\."students"/m, "plus d'ALTER TABLE non gardé sur demo.students");
+});
+
+test("Schéma Drizzle : 6/9 contraintes natives sans schéma codé en dur + 3 SQL-managed vérifiées strictement par schéma", () => {
+  const schema = read("src/db/schema.ts");
+  for (const name of [
+    "students_user_id_unique",
+    "teacher_establishment_assignments_unique",
+    "receipts_unique",
+    "qr_codes_token_uniq",
+    "attendance_sessions_qr_token_uniq",
+    "attendance_qr_records_session_student_uniq",
+  ]) {
+    assert.ok(schema.includes(`"${name}"`), `contrainte/index ${name} présent dans schema.ts`);
+  }
+  // Aucune FK Drizzle vers pgTable ne doit forcer REFERENCES "public"."app_users" en prod.
+  assert.doesNotMatch(schema, /\bforeignKey\s*\(/, "plus de foreignKey() Drizzle qualifié en schéma public");
+  for (const sqlManaged of [
+    "students_user_id_fk",
+    "teachers_user_id_fk",
+    "teacher_class_assignments_unique",
+  ]) {
+    assert.ok(schema.includes(sqlManaged), `contrainte/index SQL-managed ${sqlManaged} documenté dans schema.ts`);
+  }
+  const checker = read("scripts/check-migrations.mjs");
+  assert.match(checker, /sn\.nspname = \$1/, "check-migrations.mjs --db filtre strictement pg_constraint par schéma");
+  assert.match(checker, /tn\.nspname <> \$1/, "check-migrations.mjs --db détecte les FK croisées");
+  assert.match(checker, /indnullsnotdistinct/, "check-migrations.mjs --db vérifie NULLS NOT DISTINCT");
+});
+
+test("Migrations 0000 et 0002 : isolation stricte par schéma et absence de dépendance obligatoire à demo", () => {
+  const m0 = read("drizzle/0000_unify_access.sql");
+  const scopedMatches = m0.match(/connamespace\s*=\s*\(SELECT oid FROM pg_namespace WHERE nspname = current_schema\(\)\)/g) || [];
+  assert.equal(scopedMatches.length, 3, "les 3 vérifications pg_constraint de 0000 sont scopées à current_schema()");
+  const m2 = read("drizzle/0002_knowledge_resources.sql");
+  assert.ok(m2.includes("\nCREATE TABLE IF NOT EXISTS \"knowledge_resources\""), "0002 a de vrais sauts de ligne exécutables");
+  assert.match(m2, /current_schema\(\) = 'public'\s+AND EXISTS \(SELECT 1 FROM pg_namespace WHERE nspname = 'demo'\)/, "0002 garde la copie demo à DEMO uniquement");
+  assert.doesNotMatch(m2, /^\s*CREATE TABLE IF NOT EXISTS "demo"\./m, "aucune création non gardée dans le schéma demo");
+});
+
+test("Migrations 0004 et 0009 : isolation stricte du schéma courant et réparation Knowledge idempotente", () => {
+  const m4 = read("drizzle/0004_multi_etablissements.sql");
+  assert.doesNotMatch(m4, /ON "public"\./, "0004 ne cible plus \"public\". en dur");
+  assert.doesNotMatch(m4, /DROP INDEX IF EXISTS "public"\./, "0004 ne supprime plus d'index dans \"public\". en dur");
+  assert.match(m4, /format\('DROP INDEX IF EXISTS %I\.%I', current_schema\(\), 'teacher_class_assignments_unique'\)/, "DROP INDEX scopé à current_schema()");
+  const m9 = read("drizzle/0009_repair_knowledge_tables.sql");
+  assert.match(m9, /ERRCODE = '3F000'/, "0009 échoue explicitement si current_schema() est NULL");
+  assert.match(m9, /ERRCODE = '42P01'/, "0009 échoue explicitement si app_users/establishments manquent");
+  assert.doesNotMatch(m9, /"demo"\.|"public"\./, "0009 ne dépend ni de demo ni de public");
+  const checker = read("scripts/check-migrations.mjs");
+  assert.match(checker, /indisvalid/, "check-migrations.mjs vérifie indisvalid");
+  assert.match(checker, /indisready/, "check-migrations.mjs vérifie indisready");
+  assert.match(checker, /convalidated/, "check-migrations.mjs vérifie convalidated");
+});
 
 

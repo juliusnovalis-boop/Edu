@@ -1,0 +1,210 @@
+name: Flutter Multiplatform CI
+
+on:
+  push:
+    branches: [arena/f9c343b9-edu]
+    paths:
+      - "apps/flutter/**"
+      - ".github/workflows/flutter-ci.yml"
+  pull_request:
+    paths:
+      - "apps/flutter/**"
+      - ".github/workflows/flutter-ci.yml"
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.27.4"
+  FLUTTER_DIR: apps/flutter
+
+jobs:
+  analyze-and-test:
+    name: Security · Analyze · Unit & Widget Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Garde sécurité EduGabon (aucune caméra, aucun cleartext, aucun token Web)
+        run: |
+          set -euo pipefail
+          if grep -rnE "mobile_scanner|qr_code_scanner|^\s*camera:" "$FLUTTER_DIR/pubspec.yaml"; then
+            echo "ERREUR : plugin caméra interdit détecté dans pubspec.yaml."
+            exit 1
+          fi
+          if grep -rniE "allowMixedContent|usesCleartextTraffic|cleartext" "$FLUTTER_DIR/lib" "$FLUTTER_DIR/pubspec.yaml" | grep -vE ':[0-9]+:\s*//'; then
+            echo "ERREUR : option HTTP non sécurisée détectée."
+            exit 1
+          fi
+          if grep -rnE "localStorage|sessionStorage" "$FLUTTER_DIR/lib" | grep -vE ':[0-9]+:\s*//'; then
+            echo "ERREUR : stockage Web interdit détecté dans apps/flutter/lib."
+            exit 1
+          fi
+          echo "OK : garde sécurité Flutter validée."
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Vérification de la version Flutter
+        run: flutter --version
+
+      - name: Dépendances (flutter pub get)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: flutter pub get
+
+      - name: Analyse statique (flutter analyze)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E "^\s*(error|warning)" /tmp/analyze.out | head -n 20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
+
+      - name: Tests unitaires et widgets (flutter test)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: |
+          set +e
+          flutter test 2>&1 | tee /tmp/test.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 /tmp/test.out | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
+
+  build-web:
+    name: Build Web (ubuntu-latest)
+    runs-on: ubuntu-latest
+    needs: analyze-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Préparation squelette plateforme Web (sans écraser lib/test/assets)
+        run: |
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=web /tmp/eg_scaffold
+          [ -d "$FLUTTER_DIR/web" ] || cp -r /tmp/eg_scaffold/web "$FLUTTER_DIR/web"
+      - name: Build Flutter Web (release)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: |
+          flutter pub get
+          flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edugabon-web
+          path: apps/flutter/build/web
+          retention-days: 14
+
+  build-android:
+    name: Build Android APK (ubuntu-latest)
+    runs-on: ubuntu-latest
+    needs: analyze-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Préparation squelette plateforme Android (sans écraser lib/test/assets)
+        run: |
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=android /tmp/eg_scaffold
+          [ -d "$FLUTTER_DIR/android" ] || cp -r /tmp/eg_scaffold/android "$FLUTTER_DIR/android"
+      - name: Build Android APK (release non signé prod — clé debug par défaut)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edugabon-android-apk
+          path: apps/flutter/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+
+  build-windows:
+    name: Build Windows x64 (windows-2022)
+    runs-on: windows-2022
+    needs: analyze-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Préparation squelette plateforme Windows (sans écraser lib/test/assets)
+        shell: pwsh
+        run: |
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=windows "$env:RUNNER_TEMP\eg_scaffold"
+          if (-not (Test-Path "$env:FLUTTER_DIR\windows")) {
+            Copy-Item -Recurse "$env:RUNNER_TEMP\eg_scaffold\windows" "$env:FLUTTER_DIR\windows"
+          }
+      - name: Build Windows (release)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        shell: pwsh
+        run: |
+          flutter pub get
+          $out = flutter build windows --release 2>&1
+          $rc = $LASTEXITCODE
+          $out | Write-Host
+          if ($rc -ne 0) {
+            $out | Select-Object -Last 30 | ForEach-Object {
+              if ($_ -and $_.ToString().Trim()) {
+                Write-Host "::error::$($_.ToString().Trim())"
+              }
+            }
+            exit $rc
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edugabon-windows-x64
+          path: apps/flutter/build/windows/x64/runner/Release
+          retention-days: 14
+
+  build-ios:
+    name: Build iOS --no-codesign (macos-15)
+    runs-on: macos-15
+    needs: analyze-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Préparation squelette plateforme iOS (sans écraser lib/test/assets)
+        run: |
+          flutter create --project-name edugabon_flutter --org ga.edugabon --platforms=ios /tmp/eg_scaffold
+          [ -d "$FLUTTER_DIR/ios" ] || cp -r /tmp/eg_scaffold/ios "$FLUTTER_DIR/ios"
+      - name: Build iOS (non signé)
+        working-directory: ${{ env.FLUTTER_DIR }}
+        run: |
+          set +e
+          flutter pub get
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios.out
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -iE "error|failed|fatal" /tmp/ios.out | tail -n 20 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edugabon-ios-unsigned
+          path: apps/flutter/build/ios/iphoneos/Runner.app
+          retention-days: 14

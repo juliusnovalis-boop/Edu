@@ -3,6 +3,7 @@ import { aiGuard } from "@/lib/server/ai-guard";
 import { bindEnvironment } from "@/lib/server/environment";
 import { PERMISSIONS } from "@/lib/server/rbac";
 import { getAiHealth } from "@/lib/server/ai-health";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
     const health = await getAiHealth(reportEnv);
     return NextResponse.json(health);
   } catch (error) {
-    console.error("[api/ai/health]", error);
+    logSafeError("api/ai/health", error);
     return NextResponse.json({ status: "UNHEALTHY", error: "Service IA indisponible." }, { status: 500 });
   }
 }

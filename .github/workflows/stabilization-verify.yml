@@ -1,0 +1,195 @@
+name: Stabilization Verify (Docker + E2E)
+
+on:
+  push:
+    branches: [arena/f9c343b9-edu]
+    paths:
+      - "Dockerfile.backend"
+      - "docker-compose.demo.yml"
+      - "docker/**"
+      - "scripts/init-demo-db.sh"
+      - "scripts/reset-demo-db.sh"
+      - "scripts/lib/demo-guard.sh"
+      - "scripts/lib/demo-guard.ts"
+      - "scripts/sql/demo_*.sql"
+      - "scripts/seed-demo-complete.ts"
+      - "scripts/test-demo-security.mjs"
+      - "scripts/e2e-flutter-backend.mjs"
+      - ".github/workflows/stabilization-verify.yml"
+  workflow_dispatch:
+
+jobs:
+  docker-and-e2e:
+    name: Docker Compose Portable · Restart Persistence · 4-Role E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparation .env.demo jetable (aucun secret dans Git)
+        run: |
+          set -euo pipefail
+          mkdir -p apps/flutter/build/web
+          echo "<html><body><h1>Flutter Web Placeholder CI</h1></body></html>" > apps/flutter/build/web/index.html
+          cat > .env.demo <<EOF
+          APP_ENV=demo
+          DEMO_DB_BOOTSTRAP_USER=postgres
+          DEMO_DB_BOOTSTRAP_PASSWORD=ci-boot-$(openssl rand -hex 12)
+          DEMO_DB_MIGRATOR_PASSWORD=ci-mig-$(openssl rand -hex 12)
+          DEMO_DB_APP_PASSWORD=ci-app-$(openssl rand -hex 12)
+          DEMO_DB_NAME=edugabon_demo
+          DEMO_DB_SCHEMA=public
+          SESSION_SECRET=ci-session-$(openssl rand -hex 24)
+          DEMO_PORT=8080
+          EOF
+
+      - name: Build & démarrage réel Docker Compose (PostgreSQL 16 + Backend + Nginx)
+        run: |
+          set -euo pipefail
+          if ! docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d 2>&1 | tee /tmp/compose-up.log; then
+            echo "::error::COMPOSE_UP_TAIL=$(tail -n 25 /tmp/compose-up.log | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
+            echo "::error::DB_INIT_LOGS=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=60 db-init 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-2500)"
+            echo "::error::BACKEND_LOGS=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=40 backend 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
+            exit 1
+          fi
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              echo "OK: Gateway + Backend + PostgreSQL 16 prêts (tentative $i)"
+              break
+            fi
+            sleep 3
+          done
+          curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'
+
+      - name: Vérification reverse proxy Nginx (/api/health, /, /flutter/)
+        run: |
+          set -euo pipefail
+          curl -sf -o /dev/null -w "API %{http_code}\n" http://127.0.0.1:8080/api/health
+          curl -sf -o /dev/null -w "REACT %{http_code}\n" http://127.0.0.1:8080/auth
+          curl -sf -o /dev/null -w "FLUTTER %{http_code}\n" http://127.0.0.1:8080/flutter/
+
+      - name: Vérification rôles PostgreSQL minimaux, DDL migrateur, isolation backend et schéma public
+        run: |
+          set -euo pipefail
+          source <(grep -E '^(DEMO_DB_BOOTSTRAP_USER|DEMO_DB_BOOTSTRAP_PASSWORD|DEMO_DB_MIGRATOR_PASSWORD|DEMO_DB_APP_PASSWORD|DEMO_DB_NAME)=' .env.demo)
+
+          echo "=== 1. Audit attributs et privilèges des rôles ==="
+          ROLES_OUT="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -AtF '|' -c \
+            "SELECT rolname, rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, has_schema_privilege(rolname,'public','USAGE'), has_schema_privilege(rolname,'public','CREATE') FROM pg_roles WHERE rolname IN ('edugabon_demo_owner','edugabon_demo_migrator','edugabon_demo_app') ORDER BY rolname;")"
+          echo "$ROLES_OUT"
+          echo "$ROLES_OUT" | grep -qx 'edugabon_demo_app|t|t|f|f|f|f|t|f'
+          echo "$ROLES_OUT" | grep -qx 'edugabon_demo_migrator|t|f|f|f|f|f|t|f' || \
+            echo "$ROLES_OUT" | grep -qx 'edugabon_demo_migrator|t|f|f|f|f|f|f|f'
+          echo "$ROLES_OUT" | grep -qx 'edugabon_demo_owner|f|t|f|f|f|f|t|t'
+
+          echo "=== 2. Preuve que edugabon_demo_app NE PEUT PAS faire de CREATE TABLE ==="
+          if docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T -e PGPASSWORD="$DEMO_DB_APP_PASSWORD" postgres \
+            psql -h 127.0.0.1 -U edugabon_demo_app -d "$DEMO_DB_NAME" -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE public.__sec_should_fail (id int);" 2>/tmp/app-ddl.err; then
+            echo "ERREUR CRITIQUE : edugabon_demo_app a pu créer une table !" >&2
+            exit 1
+          fi
+          grep -qi "permission denied" /tmp/app-ddl.err
+          echo "OK : DDL refusé pour edugabon_demo_app."
+
+          echo "=== 3. Preuve que edugabon_demo_migrator PEUT migrer via SET ROLE edugabon_demo_owner ==="
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T -e PGPASSWORD="$DEMO_DB_MIGRATOR_PASSWORD" postgres \
+            psql -h 127.0.0.1 -U edugabon_demo_migrator -d "$DEMO_DB_NAME" -v ON_ERROR_STOP=1 \
+            -c "SET ROLE edugabon_demo_owner; CREATE TABLE public.__mig_probe (id int); DROP TABLE public.__mig_probe;"
+          echo "OK : DDL possible avec edugabon_demo_migrator + SET ROLE edugabon_demo_owner."
+
+          echo "=== 4. Preuve que backend n'a NI ALLOW_SUPERUSER_DB, NI secrets bootstrap/migrator, NI ALLOW_DEMO_IN_CONTAINER ==="
+          BACKEND_ENV="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend env)"
+          ! echo "$BACKEND_ENV" | grep -q '^ALLOW_SUPERUSER_DB='
+          ! echo "$BACKEND_ENV" | grep -q '^DEMO_DB_BOOTSTRAP_'
+          ! echo "$BACKEND_ENV" | grep -q '^DEMO_DB_MIGRATOR_'
+          ! echo "$BACKEND_ENV" | grep -q '^ALLOW_DEMO_IN_CONTAINER='
+          echo "$BACKEND_ENV" | grep -q '^NODE_ENV=production$'
+          echo "$BACKEND_ENV" | grep -q '^DATABASE_URL=postgresql://edugabon_demo_app:'
+          echo "OK : environnement backend durci (NODE_ENV=production, rôle edugabon_demo_app)."
+
+          echo "=== 5. Preuve que les sessions DB du backend utilisent edugabon_demo_app (schéma public) ==="
+          DB_ROLE_CHECK="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend \
+            node -e 'const {Pool}=require("pg");const p=new Pool({connectionString:process.env.DATABASE_URL});p.query("SELECT current_user, current_schema(), (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)").then(r=>{console.log(JSON.stringify(r.rows[0]));return p.end();});')"
+          echo "BACKEND_DB_IDENTITY=$DB_ROLE_CHECK"
+          echo "$DB_ROLE_CHECK" | grep -q '"current_user":"edugabon_demo_app"'
+          echo "$DB_ROLE_CHECK" | grep -q '"current_schema":"public"'
+          echo "$DB_ROLE_CHECK" | grep -q '"rolsuper":false'
+
+          echo "=== 6. Preuve que reset-demo-db.sh --dry-run valide correctement la cible ==="
+          APP_ENV=demo DEMO_ENV_FILE=.env.demo bash scripts/reset-demo-db.sh --confirm-demo-reset --dry-run
+
+          echo "::notice::DEMO_SECURITY_LIVE=PASS app_role=edugabon_demo_app(non-superuser,no-create) migrator=NOINHERIT+owner backend_node_env=production allow_superuser_db=absent"
+
+      - name: Vérification absence de SUPER_ADMIN créé par le seed + idempotence 2e exécution db-init
+        run: |
+          set -euo pipefail
+          source <(grep -E '^(DEMO_DB_BOOTSTRAP_USER|DEMO_DB_NAME)=' .env.demo)
+          SA_COUNT="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+          echo "SUPER_ADMIN count=$SA_COUNT"
+          test "$SA_COUNT" = "0"
+          USERS_BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM app_users;")"
+          docker compose --env-file .env.demo -f docker-compose.demo.yml run --rm --no-deps db-init
+          USERS_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM app_users;")"
+          echo "app_users before=$USERS_BEFORE after=$USERS_AFTER"
+          test "$USERS_BEFORE" = "$USERS_AFTER"
+
+      - name: Test persistance après redémarrage complet des conteneurs
+        run: |
+          set -euo pipefail
+          source <(grep -E '^(DEMO_DB_BOOTSTRAP_USER|DEMO_DB_NAME)=' .env.demo)
+          BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM students;")"
+          docker compose --env-file .env.demo -f docker-compose.demo.yml restart postgres backend gateway
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/health | grep -q '"ok":true'; then
+              break
+            fi
+            sleep 3
+          done
+          AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM students;")"
+          echo "students before_restart=$BEFORE after_restart=$AFTER"
+          test "$BEFORE" = "$AFTER"
+          test "$AFTER" -gt 0
+
+      - name: Suite E2E 4 rôles (2 exécutions + contrôle DB app_settings ai_* et SUPER_ADMIN)
+        run: |
+          set -euo pipefail
+          source <(grep -E '^(DEMO_DB_BOOTSTRAP_USER|DEMO_DB_NAME)=' .env.demo)
+          docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T backend cat /app/.local/demo-credentials.json > /tmp/ci-demo-creds.json
+          echo "=== E2E Run #1 (initialise les défauts paresseux ensure-defaults.ts) ==="
+          API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
+          SETTINGS_BEFORE="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT key || '=' || coalesce(value,'') FROM app_settings WHERE key IN ('ai_provider','ai_model','ai_length') ORDER BY key;" | paste -sd';' -)"
+          echo "=== E2E Run #2 (idempotence T09/T19 + preuve DB T27 sans modification) ==="
+          API_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json node scripts/e2e-flutter-backend.mjs
+          rm -f /tmp/ci-demo-creds.json
+          SETTINGS_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT key || '=' || coalesce(value,'') FROM app_settings WHERE key IN ('ai_provider','ai_model','ai_length') ORDER BY key;" | paste -sd';' -)"
+          echo "::notice::T27_AI_SETTINGS_BEFORE=[${SETTINGS_BEFORE}]"
+          echo "::notice::T27_AI_SETTINGS_AFTER=[${SETTINGS_AFTER}]"
+          echo "::notice::T27_DB_UNCHANGED=$(test "$SETTINGS_BEFORE" = "$SETTINGS_AFTER" && echo true || echo false)"
+          test "$SETTINGS_BEFORE" = "$SETTINGS_AFTER"
+          ! echo "$SETTINGS_AFTER" | grep -q "ai_provider=ollama"
+          ! echo "$SETTINGS_AFTER" | grep -q "ai_length=standard"
+          SA_AFTER="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
+            psql -U "$DEMO_DB_BOOTSTRAP_USER" -d "$DEMO_DB_NAME" -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+          echo "::notice::SUPER_ADMIN_COUNT_AFTER_E2E=$SA_AFTER"
+          test "$SA_AFTER" = "0"
+
+      - name: Émission résumé & logs sur échec
+        if: failure()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml ps
+          echo "::error::DB_INIT_FAIL=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=60 db-init 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-2500)"
+          echo "::error::BACKEND_FAIL=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=40 backend 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
+
+      - name: Nettoyage conteneurs CI
+        if: always()
+        run: |
+          docker compose --env-file .env.demo -f docker-compose.demo.yml down -v || true
+          rm -f .env.demo /tmp/ci-demo-creds.json

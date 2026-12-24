@@ -3,6 +3,7 @@ export * from "./cors";
 export * from "./headers";
 export * from "./http";
 export * from "./password";
+export * from "./safe-log";
 
 export {
   postgresRateLimitStore,

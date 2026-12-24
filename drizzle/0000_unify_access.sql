@@ -20,10 +20,18 @@
 -- 1) students.user_id — nullable (préserve l'existant), UNIQUE (1 compte → 1 fiche), FK → app_users.id
 ALTER TABLE "students" ADD COLUMN IF NOT EXISTS "user_id" text;
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'students_user_id_unique') THEN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'students_user_id_unique'
+      AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+  ) THEN
     ALTER TABLE "students" ADD CONSTRAINT "students_user_id_unique" UNIQUE ("user_id");
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'students_user_id_fk') THEN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'students_user_id_fk'
+      AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+  ) THEN
     ALTER TABLE "students" ADD CONSTRAINT "students_user_id_fk"
       FOREIGN KEY ("user_id") REFERENCES "app_users"("id");
   END IF;
@@ -32,7 +40,11 @@ END $$;
 -- 2) teachers.user_id — nullable, FK → app_users.id
 ALTER TABLE "teachers" ADD COLUMN IF NOT EXISTS "user_id" text;
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'teachers_user_id_fk') THEN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'teachers_user_id_fk'
+      AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+  ) THEN
     ALTER TABLE "teachers" ADD CONSTRAINT "teachers_user_id_fk"
       FOREIGN KEY ("user_id") REFERENCES "app_users"("id");
   END IF;

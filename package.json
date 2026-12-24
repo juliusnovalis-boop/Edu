@@ -16,6 +16,7 @@
     "db:backup": "bash scripts/db-backup.sh backup",
     "admin:provision": "tsx scripts/provision-super-admin.ts",
     "test:security": "node --test scripts/security-regression.test.mjs",
+    "test:demo-security": "node --test scripts/test-demo-security.mjs",
     "test:isolation": "tsx scripts/test-environment-isolation.ts",
     "preview:arena": "node scripts/start-arena-preview.mjs"
   },

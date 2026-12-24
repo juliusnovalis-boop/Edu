@@ -1,0 +1,123 @@
+# EduGabon — Pile de démonstration portable (PostgreSQL 16 + init isolé + Backend Next.js + Nginx same-origin)
+#
+# USAGE :
+#   1. Copier .env.example vers .env.demo et renseigner vos mots de passe locaux
+#      (aléatoires URL-safe, sans @ : / ? # %, distincts entre bootstrap / migrator / app).
+#   2. Lancer : docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d
+#   3. Accès : http://localhost:${DEMO_PORT:-8080} (API : /api/health, Flutter : /flutter/)
+#
+# SÉCURITÉ :
+#   - Projet Compose explicite `edugabon-demo` (volumes isolés de toute pile prod).
+#   - Séparation stricte des rôles PostgreSQL :
+#       • bootstrap (postgres)        → utilisé uniquement par postgres et db-init (création rôles/droits)
+#       • edugabon_demo_owner         → NOLOGIN, propriétaire schéma `public` et DDL
+#       • edugabon_demo_migrator      → NOINHERIT, migrations dans db-init via SET ROLE owner
+#       • edugabon_demo_app           → DML seul (AUCUN CREATE), utilisé par le backend
+#   - `backend` conserve NODE_ENV=production et n'a NI ALLOW_SUPERUSER_DB, NI
+#     ALLOW_DEMO_IN_CONTAINER, NI mot de passe bootstrap/migrator.
+#   - Aucun mot de passe par défaut réel stocké dans Git.
+#   - Aucun compte SUPER_ADMIN créé par le seed DEMO.
+
+name: edugabon-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DEMO_DB_BOOTSTRAP_USER:-postgres}
+      POSTGRES_PASSWORD: ${DEMO_DB_BOOTSTRAP_PASSWORD:?Renseignez DEMO_DB_BOOTSTRAP_PASSWORD dans .env.demo}
+      POSTGRES_DB: ${DEMO_DB_NAME:-edugabon_demo}
+    volumes:
+      - edugabon_demo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DEMO_DB_BOOTSTRAP_USER:-postgres} -d ${DEMO_DB_NAME:-edugabon_demo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  db-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      args:
+        APP_ENV: demo
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: demo
+      # Processus d'initialisation isolé uniquement — le backend reste en NODE_ENV=production.
+      NODE_ENV: development
+      ALLOW_DEMO_IN_CONTAINER: "true"
+      DEMO_DB_HOST: postgres
+      DEMO_DB_PORT: "5432"
+      DEMO_DB_NAME: ${DEMO_DB_NAME:-edugabon_demo}
+      DEMO_DB_SCHEMA: public
+      DEMO_DB_BOOTSTRAP_USER: ${DEMO_DB_BOOTSTRAP_USER:-postgres}
+      DEMO_DB_BOOTSTRAP_PASSWORD: ${DEMO_DB_BOOTSTRAP_PASSWORD:?Renseignez DEMO_DB_BOOTSTRAP_PASSWORD dans .env.demo}
+      DEMO_DB_MIGRATOR_USER: edugabon_demo_migrator
+      DEMO_DB_MIGRATOR_PASSWORD: ${DEMO_DB_MIGRATOR_PASSWORD:?Renseignez DEMO_DB_MIGRATOR_PASSWORD dans .env.demo}
+      DEMO_DB_APP_USER: edugabon_demo_app
+      DEMO_DB_APP_PASSWORD: ${DEMO_DB_APP_PASSWORD:?Renseignez DEMO_DB_APP_PASSWORD dans .env.demo}
+      DEMO_SEED_PW_OUTPUT: /app/.local/demo-credentials.json
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
+      DEMO_TEACHER_PASSWORD: ${DEMO_TEACHER_PASSWORD:-}
+      DEMO_PARENT_PASSWORD: ${DEMO_PARENT_PASSWORD:-}
+      DEMO_STUDENT_PASSWORD: ${DEMO_STUDENT_PASSWORD:-}
+    volumes:
+      - edugabon_demo_local:/app/.local
+    command: ["bash", "scripts/init-demo-db.sh"]
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      args:
+        APP_ENV: demo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: demo
+      # Rôle applicatif à privilèges minimaux (DML seul, NOSUPERUSER, NOCREATE).
+      # ALLOW_SUPERUSER_DB est volontairement absent : check:env:db refuse tout superuser.
+      DATABASE_URL: postgresql://edugabon_demo_app:${DEMO_DB_APP_PASSWORD:?Renseignez DEMO_DB_APP_PASSWORD dans .env.demo}@postgres:5432/${DEMO_DB_NAME:-edugabon_demo}?options=-c%20search_path%3Dpublic
+      SESSION_SECRET: ${SESSION_SECRET:?Renseignez SESSION_SECRET dans .env.demo}
+      ALLOW_PUBLIC_REGISTRATION: "false"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    volumes:
+      - edugabon_demo_local:/app/.local:ro
+    command: >
+      bash -lc "npm run check:env:db && npx next start -H 0.0.0.0 -p 3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${DEMO_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx-demo.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./apps/flutter/build/web:/usr/share/nginx/html/flutter:ro
+
+volumes:
+  edugabon_demo_pgdata:
+    labels:
+      com.edugabon.env: demo
+      com.edugabon.purpose: demo-postgres-data
+  edugabon_demo_local:
+    labels:
+      com.edugabon.env: demo
+      com.edugabon.purpose: demo-local-credentials

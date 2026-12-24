@@ -6,6 +6,7 @@ import { aiGuard } from "@/lib/server/ai-guard";
 import { bindEnvironment } from "@/lib/server/environment";
 import { PERMISSIONS } from "@/lib/server/rbac";
 import { getLimits, getUsage } from "@/lib/server/ai-quota-manager";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -135,7 +136,7 @@ export async function GET(req: NextRequest) {
       byEnvironment: Object.fromEntries(envRows.map((r) => [r.environment ?? "unknown", r.n])),
     });
   } catch (error) {
-    console.error("[api/ai/usage]", error);
+    logSafeError("api/ai/usage", error);
     return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }

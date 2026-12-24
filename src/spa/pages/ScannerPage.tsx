@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import jsQR from "jsqr";
-import { ScanLine, Camera, QrCode, FileScan, CheckCircle2, XCircle, Loader2, RotateCw, ImageDown } from "lucide-react";
+import { ScanLine, CameraOff, QrCode, FileScan, CheckCircle2, XCircle, Loader2, RotateCw, ImageDown } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, Pill, SectionCard, StatCard } from "../components/ui-kit";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui";
 import { apiFetch } from "../lib/api";
+
+/**
+ * Politique produit EduGabon : la caméra QR / document est désactivée.
+ * Les méthodes autorisées pour le pointage sont la douchette USB/Bluetooth
+ * (mode clavier HID) et la saisie manuelle.
+ */
+const CAMERA_SCANNER_PAUSED = true;
 
 type ScanMode = "qr" | "document";
 type ScanResult = { type: string; content: string; status: "success" | "error"; detail: string; timestamp: string };
@@ -93,6 +100,12 @@ export default function ScannerPage() {
   }
 
   async function startCamera() {
+    if (CAMERA_SCANNER_PAUSED) {
+      toast.info("Caméra désactivée", {
+        description: "Utilisez une douchette QR USB/Bluetooth (mode clavier HID) ou la saisie manuelle.",
+      });
+      return;
+    }
     setResult(null);
     setCapturedImage(null);
     try {
@@ -176,9 +189,21 @@ export default function ScannerPage() {
 
       <div className="mb-6 grid gap-5 sm:grid-cols-3">
         <StatCard label="Mode" value={mode === "qr" ? "QR Code" : "Document"} icon={ScanLine} tone="violet" />
-        <StatCard label="Caméra" value={active ? "Active" : "Arrêtée"} icon={Camera} tone={active ? "green" : "amber"} />
+        <StatCard label="Caméra" value={CAMERA_SCANNER_PAUSED ? "Désactivée" : active ? "Active" : "Arrêtée"} icon={CameraOff} tone="amber" />
         <StatCard label="Scans" value={history.length} icon={CheckCircle2} tone="blue" />
       </div>
+
+      {CAMERA_SCANNER_PAUSED && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-dashed border-[#12355B]/30 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+          <CameraOff className="mt-0.5 size-5 shrink-0 text-[#12355B]" />
+          <div>
+            <p className="font-semibold text-foreground">Lecture caméra temporairement désactivée</p>
+            <p className="mt-0.5">
+              Conformément à la politique de sécurité EduGabon, utilisez une douchette QR USB/Bluetooth (mode clavier HID) ou la saisie manuelle sur la page Pointage QR.
+            </p>
+          </div>
+        </div>
+      )}
 
       <Tabs defaultValue="qr" onValueChange={(v) => { stopCamera(); setMode(v as ScanMode); setResult(null); setCapturedImage(null); }}>
         <TabsList>
@@ -187,18 +212,18 @@ export default function ScannerPage() {
         </TabsList>
 
         <TabsContent value="qr" className="mt-5">
-          <SectionCard title="Scanner un QR Code" description="Pointez la caméra vers un QR code EduGabon ou externe" icon={QrCode}>
+          <SectionCard title="Scanner un QR Code" description="Lecture par caméra désactivée — privilégiez la douchette HID ou la saisie manuelle" icon={QrCode}>
             <div className="flex flex-col items-center gap-4">
               <div className="relative w-full max-w-md overflow-hidden rounded-xl border-2 border-border bg-slate-950" style={{ aspectRatio: "4/3" }}>
-                {active ? (
+                {!CAMERA_SCANNER_PAUSED && active ? (
                   <video ref={videoRef} className="h-full w-full object-cover" playsInline muted />
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center text-slate-400">
                     <QrCode className="size-12 opacity-40" />
-                    <p className="mt-2 text-sm">Caméra inactive</p>
+                    <p className="mt-2 text-sm">{CAMERA_SCANNER_PAUSED ? "Caméra désactivée (HID / manuel uniquement)" : "Caméra inactive"}</p>
                   </div>
                 )}
-                {active && scanning && (
+                {!CAMERA_SCANNER_PAUSED && active && scanning && (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <div className="size-48 rounded-xl border-2 border-primary/70" />
                   </div>
@@ -206,8 +231,10 @@ export default function ScannerPage() {
               </div>
               <canvas ref={canvasRef} className="hidden" />
               <div className="flex gap-2">
-                {!active ? (
-                  <Button onClick={startCamera}><Camera className="mr-2 size-4" /> Activer la caméra</Button>
+                {CAMERA_SCANNER_PAUSED ? (
+                  <Button variant="outline" disabled><CameraOff className="mr-2 size-4" /> Caméra désactivée</Button>
+                ) : !active ? (
+                  <Button onClick={startCamera}><CameraOff className="mr-2 size-4" /> Activer la caméra</Button>
                 ) : (
                   <>
                     {scanning && <Pill tone="info"><Loader2 className="mr-1 size-3 animate-spin" /> Recherche en cours...</Pill>}
@@ -220,7 +247,7 @@ export default function ScannerPage() {
         </TabsContent>
 
         <TabsContent value="document" className="mt-5">
-          <SectionCard title="Capturer un document" description="Prenez en photo un document puis lancez l'OCR" icon={FileScan}>
+          <SectionCard title="Capturer un document" description="Capture caméra désactivée — importez un fichier depuis les pages dédiées" icon={FileScan}>
             <div className="flex flex-col items-center gap-4">
               {capturedImage ? (
                 <div className="w-full max-w-md">
@@ -234,21 +261,23 @@ export default function ScannerPage() {
               ) : (
                 <>
                   <div className="relative w-full max-w-md overflow-hidden rounded-xl border-2 border-border bg-slate-950" style={{ aspectRatio: "4/3" }}>
-                    {active ? (
+                    {!CAMERA_SCANNER_PAUSED && active ? (
                       <video ref={videoRef} className="h-full w-full object-cover" playsInline muted />
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center text-slate-400">
                         <FileScan className="size-12 opacity-40" />
-                        <p className="mt-2 text-sm">Caméra inactive</p>
+                        <p className="mt-2 text-sm">{CAMERA_SCANNER_PAUSED ? "Caméra désactivée" : "Caméra inactive"}</p>
                       </div>
                     )}
                   </div>
                   <div className="flex gap-2">
-                    {!active ? (
-                      <Button onClick={startCamera}><Camera className="mr-2 size-4" /> Activer la caméra</Button>
+                    {CAMERA_SCANNER_PAUSED ? (
+                      <Button variant="outline" disabled><CameraOff className="mr-2 size-4" /> Caméra désactivée</Button>
+                    ) : !active ? (
+                      <Button onClick={startCamera}><CameraOff className="mr-2 size-4" /> Activer la caméra</Button>
                     ) : (
                       <>
-                        <Button onClick={captureDocument}><Camera className="mr-2 size-4" /> Capturer</Button>
+                        <Button onClick={captureDocument}><CameraOff className="mr-2 size-4" /> Capturer</Button>
                         <Button variant="outline" onClick={stopCamera}>Arrêter</Button>
                       </>
                     )}

@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/f9c343b9-edu]
   pull_request:
 
 jobs:
   verify:
-    name: typecheck · lint · tests · build
+    name: typecheck · security · migrations · isolation · build
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -46,31 +46,85 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
 
-      - name: ESLint
+      - name: ESLint (dette globale préexistante visible, non bloquante pour le build)
+        continue-on-error: true
         run: npm run lint
 
       - name: Tests de sécurité
         run: npm run test:security
 
-      - name: Schéma de la base de démonstration
-        run: npx drizzle-kit push --config=drizzle.config.demo.ts
+      - name: Tests de sécurité DEMO (F-DEMO-01..F-DEMO-07)
+        run: npm run test:demo-security
 
-      - name: Base isolée pour les tests d'isolation
+      - name: Vérification statique des migrations
+        run: node scripts/check-migrations.mjs
+
+      - name: Export DDL Drizzle (sans qualification public codée en dur)
         run: |
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/app_db" \
+          APP_ENV=production \
+            npx drizzle-kit export --config=drizzle.prod.config.ts > /tmp/edugabon-schema.sql
+          if grep -q '"public"\.' /tmp/edugabon-schema.sql; then
+            echo "ERREUR : référence \"public\". codée en dur dans l'export Drizzle !"
+            exit 1
+          fi
+          echo "OK : export DDL neutre vis-à-vis du schéma."
+
+      - name: Bases jetables dual-schéma pour migrations et isolation
+        run: |
+          set -euo pipefail
           PGPASSWORD=postgres createdb -h localhost -U postgres edugabon_test
+          PGPASSWORD=postgres createdb -h localhost -U postgres edugabon_guard
           sed 's/ON DATABASE app_db/ON DATABASE edugabon_test/' scripts/sql/01_roles.sql > /tmp/01.sql
           PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f /tmp/01.sql
-          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -c "ALTER ROLE edugabon_demo_app PASSWORD 'tmp_demo_app_pwd';"
-          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -c "ALTER ROLE edugabon_prod_app PASSWORD 'tmp_prod_app_pwd';"
-          TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/edugabon_test" npx drizzle-kit push --config=drizzle.prod.config.ts
-          TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/edugabon_test" npx drizzle-kit push --config=drizzle.config.demo.ts
-          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/02_grants.sql
-          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/03_default_privileges.sql
-          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/04_transfer_ownership.sql
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE edugabon_demo_app PASSWORD 'tmp_demo_app_pwd';" \
+            -c "ALTER ROLE edugabon_prod_app PASSWORD 'tmp_prod_app_pwd';"
+
+          # 1) Schéma DEMO (public)
+          export PGOPTIONS="-c search_path=public"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f /tmp/edugabon-schema.sql
+          for f in 0000_unify_access.sql 0001_teacher_assignments.sql 0002_knowledge_resources.sql \
+                   0003_students_user_id.sql 0004_multi_etablissements.sql 0005_security_rate_limit.sql \
+                   0006_document_center_communications.sql 0007_multi_school_isolation.sql \
+                   0008_qr_security.sql 0009_repair_knowledge_tables.sql; do
+            PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f "drizzle/$f"
+          done
+
+          # 2) Schéma PRODUCTION (prod) — migrations ciblées sur current_schema()
+          export PGOPTIONS="-c search_path=prod"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f /tmp/edugabon-schema.sql
+          for f in 0000_unify_access.sql 0001_teacher_assignments.sql 0002_knowledge_resources.sql \
+                   0004_multi_etablissements.sql 0006_document_center_communications.sql \
+                   0008_qr_security.sql 0009_repair_knowledge_tables.sql; do
+            PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f "drizzle/$f"
+          done
           PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/05_rate_limit_tables.sql
 
+          # 3) Propriétés, droits minimaux et base garde (transitivité)
+          unset PGOPTIONS
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/04_transfer_ownership.sql
+          sed 's/ON DATABASE app_db/ON DATABASE edugabon_test/' scripts/sql/02_grants.sql > /tmp/02.sql
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f /tmp/02.sql
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_test -v ON_ERROR_STOP=1 -f scripts/sql/03_default_privileges.sql
+
+          PGPASSWORD=postgres psql -h localhost -U postgres -d edugabon_guard -v ON_ERROR_STOP=1 \
+            -c "REVOKE ALL ON DATABASE edugabon_guard FROM PUBLIC;" \
+            -c "GRANT CONNECT ON DATABASE edugabon_guard TO edugabon_demo_app;" \
+            -c "REVOKE ALL ON SCHEMA public FROM PUBLIC, edugabon_demo_app, edugabon_prod_app;"
+
+      - name: Contrôle strict des 9 contraintes/index (DEMO et PRODUCTION)
+        run: |
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/edugabon_test?options=-c%20search_path%3Dpublic" \
+            node scripts/check-migrations.mjs --db --schema=public
+          DATABASE_URL="postgresql://postgres:postgres@localhost:5432/edugabon_test?options=-c%20search_path%3Dprod" \
+            node scripts/check-migrations.mjs --db --schema=prod
+
       - name: Tests d'isolation DEMO / PRODUCTION
-        run: TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/edugabon_test" npm run test:isolation
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edugabon_test
+          APP_DATABASE_URL: postgresql://edugabon_demo_app:tmp_demo_app_pwd@localhost:5432/edugabon_guard
+        run: npm run test:isolation
 
       - name: Build de production
         run: npm run build

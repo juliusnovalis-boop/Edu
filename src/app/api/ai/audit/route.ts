@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { aiAccessLogs, aiUsageLogs } from "@/db/schema";
 import { aiGuard } from "@/lib/server/ai-guard";
 import { PERMISSIONS, canAccessSchool } from "@/lib/server/rbac";
+import { logSafeError } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
 
@@ -189,7 +190,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(rows);
   } catch (error) {
-    console.error("[api/ai/audit]", error);
+    logSafeError("api/ai/audit", error);
     return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
   }
 }

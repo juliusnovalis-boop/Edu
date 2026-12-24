@@ -30,3 +30,19 @@ coverage/
 
 # Captures du test navigateur du Preview (privé, non versionné)
 .preview/
+
+# Identifiants démo générés localement (jamais versionnés)
+.local/
+demo-credentials.json
+
+# Artefacts de build Flutter (non versionnés)
+apps/flutter/.dart_tool/
+apps/flutter/build/
+apps/flutter/.flutter-plugins*
+apps/flutter/.packages
+apps/flutter/ios/Pods/
+apps/flutter/android/.gradle/
+apps/flutter/android/local.properties
+apps/flutter/windows/flutter/ephemeral/
+apps/flutter/linux/flutter/ephemeral/
+apps/flutter/macos/Flutter/ephemeral/

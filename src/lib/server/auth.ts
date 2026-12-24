@@ -558,42 +558,55 @@ export function clearSessionCookie(res: NextResponse, env: AppEnvironment) {
 }
 
 /**
- * Défense CSRF en profondeur : sur les mutations, l'en-tête Origin (quand présent)
- * doit correspondre à l'hôte courant. SameSite=Lax constitue la protection principale.
+ * Défense CSRF en profondeur sur les mutations :
+ *   • si `Origin` est présent : refuse `"null"`, toute URL invalide, et exige une
+ *     correspondance exacte avec `Host` ou `X-Forwarded-Host` ;
+ *   • si `Origin` est absent : refuse `Sec-Fetch-Site: cross-site`, exige une
+ *     correspondance d'hôte si `Referer` est présent, et refuse `same-site`
+ *     sans `Referer` concordant ;
+ *   • les clients API non-navigateurs (sans `Origin`, ni `Referer`, ni
+ *     `Sec-Fetch-Site`) restent compatibles (les routes sensibles exigent déjà
+ *     `Content-Type: application/json`, ce qu'un formulaire HTML ne peut forger).
+ * `SameSite=Lax` (prod) / `SameSite=None; Secure; Partitioned` (iframe démo)
+ * complète la protection.
  */
 export function csrfOk(req: NextRequest): boolean {
   const method = req.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
 
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host;
-  } catch {
-    return true;
-  }
-
-  /*
-   * Derrière un reverse-proxy (Vercel, sandbox, load balancer), l'en-tête
-   * `Host` peut être réécrit vers l'amont (`127.0.0.1:3000`) alors que le
-   * navigateur déclare l'origine publique : la comparaison `Origin === Host`
-   * rejette alors une connexion légitime (403 « Requête non autorisée »).
-   *
-   * On accepte donc l'hôte PUBLIC annoncé par le proxy (`X-Forwarded-Host`)
-   * en plus de `Host`. Ce renforcement ne desserre pas la protection :
-   *   • un POST JSON déclenche un preflight, et `CORS_ALLOW_HEADERS` n'autorise
-   *     que `Content-Type, Authorization` — un site tiers ne peut donc PAS
-   *     envoyer `X-Forwarded-Host` ;
-   *   • un formulaire HTML ne peut pas produire `Content-Type: application/json`
-   *     (la route répond 415) ;
-   *   • `Origin` reste obligatoire et doit correspondre à l'un des deux hôtes.
-   */
   const candidates = [req.headers.get("host"), req.headers.get("x-forwarded-host")]
     .filter((value): value is string => Boolean(value))
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
     .filter(Boolean);
 
-  return candidates.some((host) => host === originHost);
+  const origin = req.headers.get("origin");
+  if (origin !== null) {
+    const trimmed = origin.trim();
+    if (!trimmed || trimmed === "null") return false;
+    let originHost: string;
+    try {
+      originHost = new URL(trimmed).host;
+    } catch {
+      return false;
+    }
+    return candidates.some((host) => host === originHost);
+  }
+
+  const secFetchSite = (req.headers.get("sec-fetch-site") ?? "").trim().toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const referer = req.headers.get("referer");
+  if (referer !== null && referer.trim() !== "") {
+    let refererHost: string;
+    try {
+      refererHost = new URL(referer.trim()).host;
+    } catch {
+      return false;
+    }
+    return candidates.some((host) => host === refererHost);
+  }
+
+  if (secFetchSite === "same-site") return false;
+  return true;
 }
