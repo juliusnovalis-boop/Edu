@@ -22,9 +22,11 @@
 \getenv demo_migrator_pw DEMO_DB_MIGRATOR_PASSWORD
 \getenv demo_app_pw DEMO_DB_APP_PASSWORD
 
+\o /dev/null
 SELECT set_config('edugabon.demo_db', :'demo_db', false),
        set_config('edugabon.migrator_pw', :'demo_migrator_pw', false),
        set_config('edugabon.app_pw', :'demo_app_pw', false);
+\o
 
 DO $$
 DECLARE
@@ -87,8 +89,12 @@ BEGIN
 
   -- 4. Appartenance NOINHERIT pour les migrations (nécessite SET ROLE explicite)
   GRANT edugabon_demo_owner TO edugabon_demo_migrator;
-  REVOKE edugabon_demo_owner FROM edugabon_demo_app;
-  REVOKE edugabon_demo_migrator FROM edugabon_demo_app;
+  IF pg_has_role('edugabon_demo_app', 'edugabon_demo_owner', 'MEMBER') THEN
+    REVOKE edugabon_demo_owner FROM edugabon_demo_app;
+  END IF;
+  IF pg_has_role('edugabon_demo_app', 'edugabon_demo_migrator', 'MEMBER') THEN
+    REVOKE edugabon_demo_migrator FROM edugabon_demo_app;
+  END IF;
 
   -- 5. Révocation PUBLIC & privilèges de connexion explicites sur la base DEMO
   EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', v_db);
@@ -99,6 +105,8 @@ BEGIN
   -- 6. Propriété du schéma `public` et des objets existants → edugabon_demo_owner
   REVOKE ALL ON SCHEMA public FROM PUBLIC;
   REVOKE CREATE ON SCHEMA public FROM edugabon_demo_app;
+  REVOKE CREATE ON SCHEMA public FROM edugabon_demo_migrator;
+  GRANT USAGE ON SCHEMA public TO edugabon_demo_migrator;
   ALTER SCHEMA public OWNER TO edugabon_demo_owner;
 
   FOR r IN
@@ -130,6 +138,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE edugabon_demo_owner IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE edugabon_demo_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO edugabon_demo_app;
 
--- Nettoyage des paramètres de session contenant les mots de passe
+-- Nettoyage des paramètres de session contenant les mots de passe (aucun affichage)
+\o /dev/null
 SELECT set_config('edugabon.migrator_pw', '', false),
        set_config('edugabon.app_pw', '', false);
+\o

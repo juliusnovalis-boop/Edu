@@ -409,6 +409,9 @@ test("scripts/sql/demo_*.sql: séparation owner/migrator/app sans superuser ni m
   assert.match(boot, /CREATE ROLE edugabon_demo_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS/);
   assert.match(boot, /REVOKE CREATE ON SCHEMA public FROM edugabon_demo_app/);
   assert.match(boot, /\\getenv demo_app_pw DEMO_DB_APP_PASSWORD/);
+  assert.match(boot, /\\o \/dev\/null\nSELECT set_config\('edugabon\.demo_db'/);
+  assert.match(boot, /GRANT USAGE ON SCHEMA public TO edugabon_demo_migrator/);
+  assert.match(boot, /REVOKE CREATE ON SCHEMA public FROM edugabon_demo_migrator/);
   assert.match(audit, /has_schema_privilege\('edugabon_demo_app', 'public', 'CREATE'\)/);
   assert.match(audit, /v_app\.rolsuper/);
 });
