@@ -46,12 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           if ! docker compose --env-file .env.demo -f docker-compose.demo.yml up --build -d 2>&1 | tee /tmp/compose-up.log; then
-            tail -n 60 /tmp/compose-up.log | while IFS= read -r line; do
-              echo "::error::COMPOSE_UP: ${line}"
-            done
-            docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=80 backend postgres gateway 2>&1 | tail -n 60 | while IFS= read -r line; do
-              echo "::error::COMPOSE_LOG: ${line}"
-            done
+            echo "::error::COMPOSE_UP_TAIL=$(tail -n 25 /tmp/compose-up.log | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
+            echo "::error::DB_INIT_LOGS=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=60 db-init 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-2500)"
+            echo "::error::BACKEND_LOGS=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=40 backend 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
             exit 1
           fi
           for i in $(seq 1 30); do
@@ -188,9 +185,8 @@ jobs:
         if: failure()
         run: |
           docker compose --env-file .env.demo -f docker-compose.demo.yml ps
-          docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=80 backend postgres gateway | tail -n 60 | while IFS= read -r line; do
-            echo "::error::${line}"
-          done
+          echo "::error::DB_INIT_FAIL=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=60 db-init 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-2500)"
+          echo "::error::BACKEND_FAIL=$(docker compose --env-file .env.demo -f docker-compose.demo.yml logs --tail=40 backend 2>&1 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1800)"
 
       - name: Nettoyage conteneurs CI
         if: always()

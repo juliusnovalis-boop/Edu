@@ -396,6 +396,9 @@ test("scripts/init-demo-db.sh: aucun contournement NODE_ENV=development ni défa
   assert.doesNotMatch(sh, /NODE_ENV=development/, "init-demo-db.sh ne doit pas écraser NODE_ENV silencieusement");
   assert.doesNotMatch(sh, /drizzle\.prod\.config\.ts/, "init-demo-db.sh doit utiliser drizzle.config.demo.ts");
   assert.match(sh, /export PGOPTIONS="-c search_path=public"/, "PGOPTIONS doit verrouiller search_path=public");
+
+  const dockerfile = read("Dockerfile.backend");
+  assert.match(dockerfile, /COPY --from=builder \/app\/drizzle\.config\.demo\.ts \.\//, "Dockerfile.backend doit copier drizzle.config.demo.ts");
 });
 
 test("scripts/sql/demo_*.sql: séparation owner/migrator/app sans superuser ni mot de passe en dur", () => {
