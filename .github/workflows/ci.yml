@@ -53,6 +53,9 @@ jobs:
       - name: Tests de sécurité
         run: npm run test:security
 
+      - name: Tests de sécurité DEMO (F-DEMO-01..F-DEMO-07)
+        run: npm run test:demo-security
+
       - name: Vérification statique des migrations
         run: node scripts/check-migrations.mjs
 

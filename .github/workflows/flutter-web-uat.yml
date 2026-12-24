@@ -35,9 +35,12 @@ jobs:
           set -euo pipefail
           cat > .env.demo <<EOF
           APP_ENV=demo
-          DEMO_DB_USER=edugabon_demo
-          DEMO_DB_PASSWORD=ci-uat-$(openssl rand -hex 12)
+          DEMO_DB_BOOTSTRAP_USER=postgres
+          DEMO_DB_BOOTSTRAP_PASSWORD=ci-uat-boot-$(openssl rand -hex 12)
+          DEMO_DB_MIGRATOR_PASSWORD=ci-uat-mig-$(openssl rand -hex 12)
+          DEMO_DB_APP_PASSWORD=ci-uat-app-$(openssl rand -hex 12)
           DEMO_DB_NAME=edugabon_demo
+          DEMO_DB_SCHEMA=public
           SESSION_SECRET=ci-uat-sess-$(openssl rand -hex 24)
           DEMO_PORT=8080
           EOF
@@ -69,7 +72,7 @@ jobs:
           NODE_PATH=/tmp/pw-uat/node_modules UAT_URL=http://127.0.0.1:8080 DEMO_PW_FILE=/tmp/ci-demo-creds.json SHOT_DIR=/tmp/flutter-web-uat-shots node scripts/uat-flutter-web.mjs
           rm -f /tmp/ci-demo-creds.json
           SA="$(docker compose --env-file .env.demo -f docker-compose.demo.yml exec -T postgres \
-            psql -U edugabon_demo -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
+            psql -U postgres -d edugabon_demo -Atc "SELECT count(*) FROM app_users WHERE role = 'SUPER_ADMIN';")"
           echo "::notice::UAT_SUPER_ADMIN_COUNT=$SA"
           test "$SA" = "0"
 

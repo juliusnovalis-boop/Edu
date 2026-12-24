@@ -3,9 +3,10 @@
  * `est-demo-lbv` (« Groupe Scolaire Saint-Exupéry — Libreville (Démo) »).
  *
  * GARDE-FOUS ABSOLUS :
- *  - Refuse immédiatement si APP_ENV=production, NODE_ENV=production ou schéma `prod`.
- *  - Exécute UNIQUEMENT sur une base DEMO autorisée via `DEMO_SEED_ALLOWED_DB`
- *    (défaut : `edugabon_demo,edugabon_test`).
+ *  - Exige strictement APP_ENV=demo, NODE_ENV != production et ALLOW_DEMO_IN_CONTAINER=true.
+ *  - Valide le nom de base indépendamment de DEMO_SEED_ALLOWED_DB (suffixe `_demo`,
+ *    refus postgres/app_db, noms contenant prod/production, et bases `_test`).
+ *  - Exige strictement le schéma `public` et search_path = `public` sur la connexion réelle.
  *  - ZÉRO UPDATE, ZÉRO DELETE : uniquement `INSERT ... ON CONFLICT DO NOTHING`.
  *  - NE CRÉE JAMAIS de compte `SUPER_ADMIN`.
  *  - NE TOUCHE JAMAIS aux établissements existants (`test-est-1`, `est-p3a-a`, `est-p3a-b`)
@@ -17,13 +18,20 @@
  *  - 100 % idempotent : une 2e exécution crée 0 doublon et conserve les mots de passe existants.
  *
  * Usage :
- *   APP_ENV=demo DATABASE_URL="postgres://USER:PASSWORD@127.0.0.1:5432/edugabon_demo" npx tsx scripts/seed-demo-complete.ts
+ *   APP_ENV=demo ALLOW_DEMO_IN_CONTAINER=true DATABASE_URL="postgres://USER:PASSWORD@127.0.0.1:5432/edugabon_demo" npx tsx scripts/seed-demo-complete.ts
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { hashPassword } from "../src/lib/server/security/password";
+import {
+  validateDemoDatabaseUrl,
+  validateDemoDbName,
+  validateDemoEnvironment,
+  validateDemoSchema,
+  validateDemoSearchPath,
+} from "./lib/demo-guard";
 
 const { Client } = pg;
 
@@ -34,10 +42,7 @@ const DEFAULT_PW_FILE = path.resolve(process.cwd(), ".local", "demo-credentials.
 const PW_FILE = process.env.DEMO_SEED_PW_OUTPUT
   ? path.resolve(process.env.DEMO_SEED_PW_OUTPUT)
   : DEFAULT_PW_FILE;
-const ALLOWED_DBS = (process.env.DEMO_SEED_ALLOWED_DB ?? "edugabon_demo,edugabon_test")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+const NARROW_ALLOWLIST = process.env.DEMO_SEED_ALLOWED_DB;
 const NOW = "2026-12-20T12:00:00.000Z";
 
 function genPassword(prefix: string): string {
@@ -96,36 +101,59 @@ function appreciationFor(note: number): string {
 }
 
 async function main() {
-  if (process.env.APP_ENV === "production" || process.env.NODE_ENV === "production") {
-    throw new Error("REFUS SÉCURITÉ : seed DEMO interdit lorsque APP_ENV ou NODE_ENV vaut 'production'.");
-  }
-  if (process.env.APP_ENV && process.env.APP_ENV !== "demo") {
-    throw new Error(`REFUS SÉCURITÉ : APP_ENV='${process.env.APP_ENV}' invalide (attendu : 'demo').`);
+  const envCheck = validateDemoEnvironment(process.env);
+  if (!envCheck.ok) {
+    throw new Error(`REFUS SÉCURITÉ : ${envCheck.reason}`);
   }
 
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) {
-    throw new Error("DATABASE_URL manquante.");
+  const dbUrl = process.env.DATABASE_URL ?? "";
+  const urlCheck = validateDemoDatabaseUrl(dbUrl, NARROW_ALLOWLIST);
+  if (!urlCheck.ok) {
+    throw new Error(`REFUS SÉCURITÉ : ${urlCheck.reason}`);
   }
 
-  const client = new Client({ connectionString: dbUrl });
+  const client = new Client({
+    connectionString: dbUrl,
+    options: "-c search_path=public",
+  });
   await client.connect();
 
-  // ── 0. Garde-fou absolu : base DEMO autorisée & schéma non-prod ───────────
-  const dbCheck = await client.query<{ db: string; schema: string }>(
-    "SELECT current_database() AS db, current_schema() AS schema",
-  );
-  const currentDb = dbCheck.rows[0]?.db ?? "";
-  const currentSchema = dbCheck.rows[0]?.schema ?? "";
-  if (currentSchema === "prod") {
-    await client.end();
-    throw new Error("REFUS SÉCURITÉ : schéma 'prod' détecté — seed DEMO formellement interdit.");
-  }
-  if (!ALLOWED_DBS.includes(currentDb)) {
-    await client.end();
-    throw new Error(
-      `REFUS SÉCURITÉ : base '${currentDb}' non autorisée (DEMO_SEED_ALLOWED_DB=${ALLOWED_DBS.join(",")}).`,
+  // ── 0. Garde-fou absolu : base DEMO conforme, schéma & search_path === public ─
+  let currentDb = "";
+  let currentSchema = "";
+  let currentSearchPath = "";
+  try {
+    const dbCheck = await client.query<{
+      db: string;
+      schema: string | null;
+      search_path: string;
+    }>(
+      "SELECT current_database() AS db, current_schema() AS schema, current_setting('search_path') AS search_path",
     );
+    currentDb = dbCheck.rows[0]?.db ?? "";
+    currentSchema = dbCheck.rows[0]?.schema ?? "";
+    currentSearchPath = dbCheck.rows[0]?.search_path ?? "";
+  } catch (err) {
+    await client.end().catch(() => undefined);
+    throw new Error(
+      `REFUS SÉCURITÉ : impossible de vérifier la cible PostgreSQL (${(err as Error).message}).`,
+    );
+  }
+
+  const schemaCheck = validateDemoSchema(currentSchema);
+  if (!schemaCheck.ok) {
+    await client.end().catch(() => undefined);
+    throw new Error(`REFUS SÉCURITÉ : ${schemaCheck.reason}`);
+  }
+  const spCheck = validateDemoSearchPath(currentSearchPath);
+  if (!spCheck.ok) {
+    await client.end().catch(() => undefined);
+    throw new Error(`REFUS SÉCURITÉ : ${spCheck.reason}`);
+  }
+  const liveDbCheck = validateDemoDbName(currentDb, NARROW_ALLOWLIST);
+  if (!liveDbCheck.ok) {
+    await client.end().catch(() => undefined);
+    throw new Error(`REFUS SÉCURITÉ : ${liveDbCheck.reason}`);
   }
 
   // Snapshot AVANT des 3 établissements existants (vérifié inchangé à la fin)
